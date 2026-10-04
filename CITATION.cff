@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use engbayesopt in your work, please cite it as below."
+title: "engbayesopt: regression analysis from scratch, in Python"
+type: software
+authors:
+  - family-names: Wang
+    given-names: Yanwei
+    email: wangyanwei@gmail.com
+    orcid: "https://orcid.org/0000-0002-8488-9833"
+    website: "https://github.com/ktwyw"
+version: 0.1.0
+date-released: "2026-10-04"
+license: MIT
+repository-code: "https://github.com/ktwyw/engbayesopt"
+keywords:
+  - Bayesian optimization
+  - Gaussian processes
+  - expected improvement
+  - surrogate models
+  - multi-objective optimization
+  - multi-fidelity
+  - sequential design
+  - engineering education
+abstract: >-
+  A from-scratch, validated NumPy implementation of Bayesian optimisation: Gaussian-process regression with
+  analytic marginal-likelihood gradients and a self-contained L-BFGS, expected improvement and other
+  acquisition functions, the optimisation loop with batches, noise, unknown constraints, multiple objectives,
+  two fidelities and discrete inputs, baselines and diagnostics, with black-box course problems and a
+  20-notebook course with worked solutions.
