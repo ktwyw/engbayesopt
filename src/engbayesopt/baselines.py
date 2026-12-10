@@ -1,5 +1,5 @@
 """What Bayesian optimisation must beat: random search, grid search, Latin hypercube sampling, Nelder-Mead
-from a start point, and a compact (mu, lambda) evolution strategy with covariance adaptation (CMA-ES-lite).
+(single or multi-start), and a compact (mu, lambda) evolution strategy with covariance adaptation (CMA-ES-lite).
 All minimise f over a box and return the same history format as bayesopt.optimize.
 
 >>> import numpy as np
@@ -51,36 +51,62 @@ def grid_search(f, bounds, levels: int) -> dict:
     return _pack(X, [f(x) for x in X], bounds)
 
 
-def nelder_mead(f, bounds, x0=None, rng=None, max_evals: int = 100) -> dict:
-    """Nelder-Mead with every evaluation logged (so that best-so-far curves are comparable)."""
+def nelder_mead(f, bounds, x0=None, rng=None, max_evals: int = 100, n_restarts: int = 1) -> dict:
+    """Nelder-Mead with every evaluation logged (so that best-so-far curves are comparable).
+
+    Pass ``n_restarts > 1`` to restart from fresh random points whenever a simplex converges or consumes
+    its share of ``max_evals``.
+    """
     rng = rng if rng is not None else np.random.default_rng(0)
-    x0 = bm.from_unit(rng.random(len(bounds)), bounds) if x0 is None else np.asarray(x0, float)
     log_X, log_y = [], []
+    d = len(bounds)
+    unit_bounds = [(0.0, 1.0)] * d
+    restarts = max(1, int(n_restarts))
 
     def g(x):
-        if len(log_y) >= max_evals:
-            return np.inf
-        v = f(x)
-        log_X.append(np.array(x))
+        v = float(f(x))
+        log_X.append(np.array(x, float))
         log_y.append(v)
         return v
 
-    optim.nelder_mead(
-        lambda u: g(bm.from_unit(u, bounds)),
-        bm.to_unit(x0, bounds),
-        [(0, 1)] * len(bounds),
-        max_iter=5 * max_evals,
-        step=0.15,
-    )
+    for r_idx in range(restarts):
+        remaining = max_evals - len(log_y)
+        if remaining <= 0:
+            break
+        per_restart = remaining if r_idx == restarts - 1 else max(d + 2, remaining // (restarts - r_idx))
+        if r_idx == 0 and x0 is not None:
+            u0 = bm.to_unit(np.asarray(x0, float), bounds)
+        else:
+            u0 = rng.random(d)
+        optim.nelder_mead(
+            lambda u: g(bm.from_unit(u, bounds)),
+            u0,
+            unit_bounds,
+            max_iter=5 * per_restart,
+            step=0.15,
+            max_evals=per_restart,
+        )
+    # If simplex converged early with budget remaining and restarts requested, top up with random restarts
+    while len(log_y) < max_evals and restarts > 1:
+        remaining = max_evals - len(log_y)
+        u0 = rng.random(d)
+        optim.nelder_mead(
+            lambda u: g(bm.from_unit(u, bounds)),
+            u0,
+            unit_bounds,
+            max_iter=5 * remaining,
+            step=0.15,
+            max_evals=remaining,
+        )
     return _pack(log_X, log_y, bounds)
 
 
 def cma_es(f, bounds, n_evals: int, rng, sigma0: float = 0.3, popsize: int | None = None) -> dict:
     """A compact CMA-ES (Hansen) on the unit cube: rank-mu covariance update, cumulative step-size
-    adaptation; enough to be a fair derivative-free competitor at a few hundred evaluations."""
+    adaptation; strictly respects ``n_evals`` calls to ``f``."""
     d = len(bounds)
     lam = popsize or 4 + int(3 * math.log(d))
-    mu = lam // 2
+    mu = max(1, lam // 2)
     w = np.log(mu + 0.5) - np.log(np.arange(1, mu + 1))
     w /= w.sum()
     mueff = 1 / np.sum(w**2)
@@ -92,7 +118,7 @@ def cma_es(f, bounds, n_evals: int, rng, sigma0: float = 0.3, popsize: int | Non
     damps = 1 + 2 * max(0, math.sqrt((mueff - 1) / (d + 1)) - 1) + cs
     chiN = math.sqrt(d) * (1 - 1 / (4 * d) + 1 / (21 * d * d))
     m = rng.random(d)
-    sigma = sigma0
+    sigma = float(sigma0)
     C = np.eye(d)
     pc = np.zeros(d)
     ps = np.zeros(d)
@@ -100,25 +126,29 @@ def cma_es(f, bounds, n_evals: int, rng, sigma0: float = 0.3, popsize: int | Non
     gen = 0
     while len(log_y) < n_evals:
         gen += 1
-        B, D2, _ = np.linalg.svd(C)
+        C = 0.5 * (C + C.T)
+        D2, B = np.linalg.eigh(C)
         D = np.sqrt(np.maximum(D2, 1e-20))
-        Z = rng.standard_normal((lam, d))
-        Y = Z * D @ B.T
-        Xg = np.clip(m + sigma * Y, 0, 1)
-        vals = np.array([f(bm.from_unit(u, bounds)) for u in Xg])
+        k = min(lam, n_evals - len(log_y))
+        Z = rng.standard_normal((k, d))
+        Y = (Z * D) @ B.T
+        Xg = np.clip(m + sigma * Y, 0.0, 1.0)
+        vals = np.array([f(bm.from_unit(u, bounds)) for u in Xg], float)
         for u, v in zip(Xg, vals):
             log_X.append(bm.from_unit(u, bounds))
             log_y.append(v)
+        if k < lam:
+            break
         order = np.argsort(vals)[:mu]
-        Yw = (Xg[order] - m) / sigma
+        Yw = (Xg[order] - m) / max(sigma, 1e-12)
         m_new = m + sigma * (w @ Yw)
         y_mean = w @ Yw
-        Cinvsqrt = B @ np.diag(1 / D) @ B.T
+        Cinvsqrt = (B * (1.0 / D)) @ B.T
         ps = (1 - cs) * ps + math.sqrt(cs * (2 - cs) * mueff) * (Cinvsqrt @ y_mean)
         hsig = float(np.linalg.norm(ps) / math.sqrt(1 - (1 - cs) ** (2 * gen)) / chiN < 1.4 + 2 / (d + 1))
         pc = (1 - cc) * pc + hsig * math.sqrt(cc * (2 - cc) * mueff) * y_mean
         C = (1 - c1 - cmu) * C + c1 * (np.outer(pc, pc) + (1 - hsig) * cc * (2 - cc) * C) + cmu * (Yw.T * w) @ Yw
-        sigma *= math.exp((cs / damps) * (np.linalg.norm(ps) / chiN - 1))
+        sigma = max(sigma * math.exp((cs / damps) * (np.linalg.norm(ps) / chiN - 1)), 1e-12)
         m = m_new
     return _pack(log_X[:n_evals], log_y[:n_evals], bounds)
 

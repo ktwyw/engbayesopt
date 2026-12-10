@@ -5,13 +5,17 @@ drift apart; the build fails if a notebook's number of solutions differs from it
 
     python solutions/build_solutions.py            # build and execute all solution notebooks
     python solutions/build_solutions.py 05 12      # only those whose names start with 05 or 12
+    python solutions/build_solutions.py --no-run   # write without executing
+    python solutions/build_solutions.py --jobs 4   # execute in parallel across 4 workers
 """
 
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
 import sys
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import nbformat
@@ -48,7 +52,8 @@ def notebook_cells(name) -> list:
     ex = exercises(name)
     if len(ex) != len(entry["answers"]):
         raise ValueError(f"{name}: {len(ex)} exercises but {len(entry['answers'])} solutions")
-    cells = [
+    rel_sol = f"solutions/{name[:2]}_solutions.ipynb"
+    intro = course.with_colab_badge(
         md(f"""
 # Solutions · {title}
 
@@ -56,31 +61,49 @@ Worked solutions to the exercises of [notebook {name[:2]}](../notebooks/{name}.i
 yourself before reading its solution - the learning happens in the attempt. Solutions are one way to
 answer each question; other correct approaches exist.
 """),
-        course.setup_cell(entry["imports"]),
-    ] + ([code(entry["setup"])] if entry["setup"] else [])
+        rel_sol,
+    )
+    cells = [intro, course.setup_cell(entry["imports"])] + ([code(entry["setup"])] if entry["setup"] else [])
     for i, (text, answer) in enumerate(zip(ex, entry["answers"]), 1):
         cells.append(md(f"## Exercise {i}\n\n{text}"))
         cells.extend(answer)
-    return cells
+    return course.assign_cell_ids(f"sol_{name[:2]}", cells)
 
 
-def write_all(only=()):
+def _build_one(args: tuple[str, bool]) -> str:
+    name, run = args
     import nbclient
 
-    for name in SOLUTIONS:
-        if only and not name.startswith(tuple(only)):
-            continue
-        nb = new_notebook(
-            cells=notebook_cells(name),
-            metadata={
-                "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
-                "language_info": {"name": "python"},
-            },
-        )
+    os.environ.pop("MPLBACKEND", None)
+    nb = new_notebook(
+        cells=notebook_cells(name),
+        metadata={
+            "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
+            "language_info": {"name": "python"},
+        },
+    )
+    nb.nbformat = 4
+    nb.nbformat_minor = 5
+    if run:
         nbclient.NotebookClient(nb, timeout=1200, kernel_name="python3", resources={"metadata": {"path": str(HERE)}}).execute()
-        path = HERE / f"{name[:2]}_solutions.ipynb"
-        nbformat.write(nb, path)
-        print("wrote", path.name, flush=True)
+    course.clean_executed_notebook(nb)
+    path = HERE / f"{name[:2]}_solutions.ipynb"
+    nbformat.write(nb, path)
+    return path.name
+
+
+def write_all(run: bool = True, only=(), jobs: int = 1):
+    targets = [name for name in SOLUTIONS if not only or name.startswith(tuple(only))]
+    if jobs > 1 and run and len(targets) > 1:
+        with ProcessPoolExecutor(max_workers=jobs) as ex:
+            futs = {ex.submit(_build_one, (n, run)): n for n in targets}
+            for fut in as_completed(futs):
+                fname = fut.result()
+                print("wrote", fname, flush=True)
+    else:
+        for name in targets:
+            fname = _build_one((name, run))
+            print("wrote", fname, flush=True)
 
 
 @solutions("00_why_sequential_design", imports=["from engbayesopt import benchmarks as bm, baselines, bayesopt as bo, gp, kernels as kn, acquisition as acq"])
@@ -88,14 +111,13 @@ def _():
     return [
         [code(r"""b = bm.CATALOG["six_hump_camel"]; rows = []
 for s in range(5):
-    g = baselines.grid_search(b["f"], b["bounds"], 3)["best_y"] if s == 0 else np.nan     # a 3 x 3 grid is 9 runs; 3 x 4 is 12
     rows.append((s, baselines.lhs_search(b["f"], b["bounds"], 12, R(s))["best_y"], bo.optimize(b["f"], b["bounds"], 4, 8, R(s))["best_y"]))
 import itertools; grid12 = min(b["f"](x) for x in itertools.product(np.linspace(-3, 3, 3), np.linspace(-2, 2, 4)))
 print(f"grid 3 x 4: {grid12:.3f}"); print(pd.DataFrame(rows, columns=["seed", "LHS of 12", "BO 4 + 8"]).round(3).to_string(index=False)); print("true minimum -1.0316")"""),
          md(r"""
-In two dimensions twelve evaluations are few; the grid misses both minima, the Latin hypercube lands
-within a few tenths on most seeds, and BO with eight sequential choices is close to the minimum on every
-seed.
+In two dimensions twelve evaluations are very few: the 3 x 4 grid lands far from both minima, the Latin
+hypercube varies widely with seed, and BO with 4 initial + 8 sequential choices reaches near the global
+minimum much more consistently across seeds.
 """)],
         [code(r"""X4 = np.array([[0.1], [0.4], [0.6], [0.95]]); y4 = np.array([bm.forrester(x) for x in X4]); xx = np.linspace(0, 1, 400)[:, None]
 X, y = X4.copy(), y4.copy()
@@ -109,12 +131,15 @@ print("best after 3 steps:", round(float(y.min()), 3))"""),
 By eye one is drawn either to the widest band or to the lowest mean; EI combines them and, after the
 first evaluation, moves towards the well between 0.6 and 0.95 where both conditions hold.
 """)],
-        [code(r"""f = bm.forrester; X = np.array([[0.0], [0.33], [0.66], [1.0]]); y = np.array([f(x) for x in X]); xx = np.linspace(0, 1, 2001)[:, None]
-mine = []
+        [code(r"""f = bm.forrester; X0 = np.array([[0.0], [0.33], [0.66], [1.0]]); y0 = np.array([f(x) for x in X0]); xx = np.linspace(0, 1, 2001)[:, None]
+X, y = X0.copy(), y0.copy(); mine = []
 for it in range(8):
     m, mu, sd = bo.fit_model(X, y, rng=R(it)); p = m.predict(xx); ei = acq.expected_improvement(p["mean"], p["std"], float((y.min() - mu) / sd)); xn = xx[int(np.argmax(ei))]
     mine.append(round(float(xn[0]), 3)); X = np.vstack([X, xn]); y = np.r_[y, f(xn)]
-print("hand-written loop sequence:", mine, " best", round(float(y.min()), 4))"""),
+r_lib = bo.optimize(f, [(0.0, 1.0)], X0=X0, y0=y0, n_iter=8, rng=R(0))
+print("hand-written loop sequence:", mine, " best", round(float(y.min()), 4))
+print("library bo.optimize best from same X0:", round(r_lib["best_y"], 4))
+assert abs(float(y.min()) - r_lib["best_y"]) < 0.05"""),
          md(r"""
 The hand-written loop (fit, EI on a fine grid, argmax, evaluate) reproduces the library's behaviour; it
 differs only in the inner optimiser (grid against L-BFGS), which matters in more dimensions.
@@ -149,6 +174,7 @@ def predict_mine(Xn, full=False):
     return mean, k.diag(Xn) - np.sum(v * v, axis=0)
 xx = np.linspace(0, 1, 200)[:, None]; m = gp.GP(k, noise=noise, mean="zero", fit_noise=False).fit(X, y, optimize=False); p = m.predict(xx); pf = m.predict(xx, full_cov=True)
 mu_, var_ = predict_mine(xx); _, cov_ = predict_mine(xx, True)
+assert np.max(np.abs(mu_ - p["mean"])) < 1e-10 and np.max(np.abs(var_ - p["var"])) < 1e-10 and np.max(np.abs(cov_ - pf["cov"])) < 1e-10
 print("mean", np.max(np.abs(mu_ - p["mean"])), "var", np.max(np.abs(var_ - p["var"])), "cov", np.max(np.abs(cov_ - pf["cov"])))"""),
          md(r"""
 Mean, variance and covariance from the stored Cholesky factor reproduce the library to 1e-10.
@@ -162,7 +188,7 @@ def _():
         [code(r"""g = R(0); t = np.sort(g.random(60) * 6)[:, None]; y = np.sin(2 * np.pi * t[:, 0]) + 0.3 * t[:, 0] + 0.1 * g.normal(size=60)
 rows = []
 for nm, k in (("RBF", kn.RBF(1.0)), ("periodic", kn.Periodic(1.0, 1.0, 1.0)), ("periodic + linear", kn.Periodic(1.0, 1.0, 1.0) + kn.Linear(0.1))):
-    m = gp.GP(k, noise=0.01).fit(t, y, n_starts=6, rng=g); rows.append((nm, m.log_marginal_likelihood(), m.hyperparameters().get("period", m.hyperparameters().get("b.period", np.nan))))
+    m = gp.GP(k, noise=0.01).fit(t, y, n_starts=6, rng=g); rows.append((nm, m.log_marginal_likelihood(), m.hyperparameters().get("period", m.hyperparameters().get("a.period", np.nan))))
 print(pd.DataFrame(rows, columns=["kernel", "log marginal likelihood", "fitted period"]).round(3).to_string(index=False))"""),
          md(r"""
 The periodic + linear kernel has the highest marginal likelihood and recovers the period of 1; the RBF
@@ -174,19 +200,22 @@ cannot follow the drift.
     m = gp.GP(kn.Matern([0.3, 0.3, 0.3], 1.0, 2.5), noise=1e-3).fit(X, y, rng=g); h = m.hyperparameters()
     print(f"n = {n}: lengthscales {[round(h[f'lengthscale_{j}'], 2) for j in range(3)]}")"""),
          md(r"""
-With twenty points the inert input's lengthscale is already large but less extreme; ARD needs enough data
-to be sure an input does nothing, and until then the kernel keeps a little sensitivity to it.
+Both n = 20 and n = 60 push the inert third input's lengthscale to the upper bound, while n = 60
+estimates the active lengthscales more tightly; on smaller samples ARD can either suppress an inert input
+immediately or mis-rank weak inputs depending on where the points fall.
 """)],
         [code(r"""def matern52(X1, X2, l, v):
     r = np.sqrt(kn.sqdist(X1, X2, l)); a = np.sqrt(5) * r; return v * (1 + a + a**2 / 3) * np.exp(-a)
 def dmatern52_dlogl(X, l, v):
-    r = np.sqrt(kn.sqdist(X, X, l)); a = np.sqrt(5) * r; return v * (5 / 3) * (1 + a) * np.exp(-a) * r**2     # dK/dr (-r) ... = v (5/3) r^2 (1 + a) e^-a
+    r = np.sqrt(kn.sqdist(X, X, l)); a = np.sqrt(5) * r; return v * (5 / 3) * (1 + a) * np.exp(-a) * r**2     # r = ||x-x'||/l so dK/dlog l = v (5/3) r^2 (1 + a) e^-a
 Xg = R(3).random((6, 2)); k = kn.Matern(0.4, 1.3, 2.5)
+assert np.allclose(matern52(Xg, Xg, 0.4, 1.3), k(Xg, Xg)) and np.allclose(dmatern52_dlogl(Xg, 0.4, 1.3), k.grads(Xg)[0])
 print("kernel:", np.max(np.abs(matern52(Xg, Xg, 0.4, 1.3) - k(Xg, Xg))), " gradient:", np.max(np.abs(dmatern52_dlogl(Xg, 0.4, 1.3) - k.grads(Xg)[0])))
 eps = 1e-6; fd = (matern52(Xg, Xg, 0.4 * np.exp(eps), 1.3) - matern52(Xg, Xg, 0.4 * np.exp(-eps), 1.3)) / (2 * eps); print("finite differences:", np.max(np.abs(fd - dmatern52_dlogl(Xg, 0.4, 1.3))))"""),
          md(r"""
-Differentiating (1 + a + a²/3)e^{−a} with a = √5 r/l with respect to log l gives (5/3) r²(1 + a)e^{−a}
-times the variance - matching both the library and finite differences.
+Differentiating $(1 + a + a^2/3)e^{-a}$ with scaled distance $r = \|x - x'\| / l$ and $a = \sqrt{5}\,r$
+with respect to $\log l$ gives $v (5/3)(r)^2 (1 + a)e^{-a} = v (5/3)(\|x - x'\|/l)^2(1 + a)e^{-a}$ -
+matching both the library and finite differences.
 """)],
     ]
 
@@ -199,7 +228,7 @@ m = gp.GP(kn.RBF(0.3, 1.0), noise=0.04, mean="zero").fit(X, y, optimize=False)
 ls, ns = np.logspace(-2, 0.5, 50), np.logspace(-4, 0, 50); Z = np.array([[-m.lml_and_grad(np.array([np.log(l), 0.0, np.log(n_)]))[0] for l in ls] for n_ in ns])
 fig, ax = plt.subplots(figsize=(6, 4)); cs = ax.contour(np.log10(ls), np.log10(ns), np.maximum(Z, Z.max() - 40), 30); ax.set_xlabel("log10 lengthscale"); ax.set_ylabel("log10 noise"); ax.set_title("log marginal likelihood (variance fixed at 1)"); plt.show()
 from scipy.ndimage import maximum_filter
-peaks = np.argwhere((Z == maximum_filter(Z, 7)) & (Z > Z.max() - 20)); print("local maxima (log10 l, log10 noise, lml):", [(round(np.log10(ls[j]), 2), round(np.log10(ns[i]), 2), round(Z[i, j], 2)) for i, j in peaks])"""),
+peaks = np.argwhere((Z == maximum_filter(Z, 7)) & (Z > Z.max() - 20)); print("local maxima (log10 l, log10 noise, lml):", [(round(float(np.log10(ls[j])), 2), round(float(np.log10(ns[i])), 2), round(float(Z[i, j]), 2)) for i, j in peaks])"""),
          md(r"""
 With the variance fixed at 1 this slice shows a single maximum (lengthscale about 0.27, noise about
 0.013); the interpolating ridge at short lengthscales and tiny noise lies below the contour threshold
@@ -214,12 +243,14 @@ fig, ax = plt.subplots(figsize=(6, 3)); ax.plot(xx, p["mean"]); ax.scatter(X, y,
 Forced to interpolate, the GP shortens its lengthscale to pass through every noisy point and the posterior
 mean wiggles between them; the noise term is what lets the model disbelieve individual observations.
 """)],
-        [code(r"""p = np.array([np.log(0.5), 0.0, np.log(0.01)]); lr = 0.05
-for it in range(2000):
+        [code(r"""p = np.array([np.log(0.5), 0.0, np.log(0.01)]); lr = 0.01
+for it in range(3000):
     f, gr = m.lml_and_grad(p); p = p - lr * gr
     if np.linalg.norm(gr) < 1e-6: break
+r = optim.lbfgs(m.lml_and_grad, np.array([np.log(0.5), 0.0, np.log(0.01)]))
+assert abs(-f - (-r["fun"])) < 1e-3
 print(f"gradient ascent: {it + 1} iterations, lengthscale {np.exp(p[0]):.4f}, variance {np.exp(p[1]):.4f}, noise {np.exp(p[2]):.4f}, lml {-f:.4f}")
-r = optim.lbfgs(m.lml_and_grad, np.array([np.log(0.5), 0.0, np.log(0.01)])); print(f"L-BFGS: {r['iterations']} iterations, lml {-r['fun']:.4f}")"""),
+print(f"L-BFGS: {r['iterations']} iterations, lml {-r['fun']:.4f}")"""),
          md(r"""
 Plain gradient ascent reaches the same optimum in hundreds of iterations where L-BFGS needs a few tens;
 the curvature information L-BFGS accumulates is what makes the difference on an ill-conditioned surface.
@@ -252,7 +283,10 @@ location; it differs from EI where observing one place teaches most about anothe
     mean, std = np.asarray(mean, float), np.asarray(std, float); imp = best - xi - mean; out = np.maximum(imp, 0.0)
     pos = std > 0; z = imp[pos] / std[pos]; out[pos] = imp[pos] * sf.norm_cdf(z) + std[pos] * sf.norm_pdf(z); return out
 g = R(0); mu = g.normal(size=1000); sd = np.abs(g.normal(size=1000)); sd[::10] = 0; best = g.normal(size=1000)
-print("max |mine - library| =", np.max(np.abs(ei_mine(mu, sd, 0.3) - acq.expected_improvement(mu, sd, 0.3))))"""),
+err0 = float(np.max(np.abs(ei_mine(mu, sd, best, xi=0.0) - np.array([acq.expected_improvement(m_, s_, b_, xi=0.0) for m_, s_, b_ in zip(mu, sd, best)]))))
+err1 = float(np.max(np.abs(ei_mine(mu, sd, best, xi=0.1) - np.array([acq.expected_improvement(m_, s_, b_, xi=0.1) for m_, s_, b_ in zip(mu, sd, best)]))))
+assert err0 < 1e-12 and err1 < 1e-12
+print(f"max |mine - library| over 1000 random (mu, sd, best) triples: xi=0 -> {err0:.2e}, xi=0.1 -> {err1:.2e}")"""),
          md(r"""
 With the zero-std guard (improvement is deterministic there) the hand-written EI matches the library on
 a thousand random cases including the degenerate ones.
@@ -267,7 +301,7 @@ def _():
 for kind in ("ei", "lcb"):
     X = np.array([[0.0], [0.33], [0.66], [1.0]]); y = np.array([f(x) for x in X]); seq = []
     for it in range(6):
-        m, mu, sd = bo.fit_model(X, y, rng=R(it)); p = m.predict(xx)
+        m, mu, sd = bo.fit_model(X, y, noise=1e-6, fit_noise=False, rng=R(it)); p = m.predict(xx)
         a = acq.expected_improvement(p["mean"], p["std"], float((y.min() - mu) / sd)) if kind == "ei" else -acq.lower_confidence_bound(p["mean"], p["std"], 2.0)
         xn = xx[int(np.argmax(a))]; seq.append(round(float(xn[0]), 3)); X = np.vstack([X, xn]); y = np.r_[y, f(xn)]
     print(f"{kind}: {seq}, best {y.min():.4f}")"""),
@@ -276,22 +310,23 @@ LCB with β = 2 explores the edges more before settling; both reach the well wit
 easy function, by different routes.
 """)],
         [code(r"""rc = pd.read_csv(datasets.path("reactor_initial.csv"), comment="#"); X0 = rc[["temperature", "time", "catalyst", "stirring"]].to_numpy(); y0 = -rc["yield"].to_numpy()
-f_reactor = lambda x: -models.reactor(x, R(int(abs(x[0] * 1000)) % 2**32))
 for nz, fit in ((1e-4, True), (1e-6, False)):
-    r = bo.optimize(f_reactor, models.REACTOR_BOUNDS, X0=X0, y0=y0, n_iter=10, rng=R(1), noisy=True, noise=nz, fit_noise=fit); rec = bo.recommend(r)
+    noise_rng = R(99)
+    f_reactor = lambda x, nr=noise_rng: -models.reactor(x, nr)
+    r = bo.optimize(f_reactor, models.REACTOR_BOUNDS, X0=X0, y0=y0, n_iter=10, rng=R(2), noisy=True, noise=nz, fit_noise=fit); rec = bo.recommend(r)
     print(f"noise {'fitted' if fit else 'fixed at 1e-6'}: recommended yield {-rec['mean']:.1f} +- {rec['std']:.2f}, true {models.reactor(rec['x']):.1f}; fitted noise variance {r['model'].noise * r['y_sd']**2:.2f}")"""),
          md(r"""
 With the noise fixed near zero the GP interpolates the noisy yields, its posterior-mean recommendation is
 the luckiest observation, and the stated uncertainty at that point is nearly zero - overconfident and
 biased. Fitting the noise lets the model smooth the measurements and report an honest uncertainty.
 """)],
-        [code(r"""f = bm.forrester; r_lib = bo.optimize(f, [(0, 1)], n_init=3, n_iter=30, rng=R(2), stop_tol=1e-4)
-rng = R(2); U = bo.initial_design(3, 1, rng); y = np.array([f(u) for u in U]); below = 0; it = 0
+        [code(r"""f = bm.forrester; r_lib = bo.optimize(f, [(0, 1)], n_init=4, n_iter=30, rng=R(1), noise=1e-8, fit_noise=False, stop_tol=1e-4)
+rng = R(1); U = bo.initial_design(4, 1, rng); y = np.array([f(u) for u in U]); below = 0; it = 0
 while it < 30:
-    m, mu, sd = bo.fit_model(U, y, rng=rng); res = bo.maximize_acquisition(m, 1, rng, "ei", float((y.min() - mu) / sd)); below = below + 1 if res["value"] * sd < 1e-4 else 0
+    m, mu, sd = bo.fit_model(U, y, noise=1e-8, fit_noise=False, rng=rng); res = bo.maximize_acquisition(m, 1, rng, "ei", float((y.min() - mu) / sd)); below = below + 1 if res["value"] * sd < 1e-4 else 0
     if below >= 3: break
     U = np.vstack([U, res["x"]]); y = np.r_[y, f(res["x"])]; it += 1
-print(f"library (one iteration below tol): stopped after {len(r_lib['y']) - 3} iterations; three-consecutive rule: {it} iterations, best {y.min():.5f}")"""),
+print(f"library (one iteration below tol): stopped after {len(r_lib['y']) - 4} iterations; three-consecutive rule: {it} iterations, best {y.min():.5f}")"""),
          md(r"""
 Requiring three consecutive sub-threshold acquisition values guards against a single iteration where the
 acquisition is momentarily small; it costs a couple of extra evaluations.
@@ -305,23 +340,33 @@ def _():
         [code(r"""def trap(x):
     x = np.asarray(x, float).ravel()[0]; return -0.8 * np.exp(-((x - 0.25) / 0.12) ** 2) - 1.0 * np.exp(-((x - 0.8) / 0.05) ** 2) + 0.1 * np.sin(12 * x)
 xx = np.linspace(0, 1, 500); fmin = min(trap(x) for x in xx); grid = np.linspace(0, 1, 400)[:, None]
-res = []
+ts_runs, ei_runs, rnd_runs = [], [], []
 for k in range(12):
     rng = R(100 + k); U = bo.initial_design(3, 1, rng); y = np.array([trap(u) for u in U])
-    for t in range(20):
+    for _ in range(20):
         m, mu, sd = bo.fit_model(U, y, rng=rng); i = acq.thompson_sample(m, grid, rng); U = np.vstack([U, grid[i]]); y = np.r_[y, trap(grid[i])]
-    res.append(y.min() - fmin)
-print(f"Thompson sampling: mean final regret {np.mean(res):.3f}, fraction finding the global minimum {np.mean(np.array(res) < 0.05):.2f}")"""),
+    ts_runs.append(y)
+    ei_runs.append(bo.optimize(trap, [(0, 1)], n_init=3, n_iter=20, rng=R(100 + k), kind="ei")["y"])
+    rnd_runs.append(baselines.random_search(trap, [(0, 1)], 23, R(100 + k))["y"])
+fig, ax = plt.subplots(figsize=(7, 3.6))
+for nm, ys, col in (("Thompson sampling", ts_runs, C["plum"]), ("EI", ei_runs, C["crimson"]), ("random", rnd_runs, C["cerulean"])):
+    s = dg.regret_summary(ys, fmin); ax.semilogy(np.arange(1, 24), s["median"] + 1e-6, color=col, lw=1.9, label=nm)
+ax.set_xlabel("evaluations"); ax.set_ylabel("median simple regret"); ax.set_title("Trap function: Thompson sampling vs EI and random search (12 seeds)"); ax.legend(); plt.show()
+for nm, ys in (("Thompson sampling", ts_runs), ("EI", ei_runs), ("random", rnd_runs)):
+    fin = np.array([min(y) - fmin for y in ys])
+    print(f"{nm:<18}: mean final regret {fin.mean():.3f}, fraction finding global minimum {np.mean(fin < 0.05):.2f}")"""),
          md(r"""
-Thompson sampling - evaluate the minimiser of one posterior draw - explores in proportion to the
-posterior's uncertainty; on the trap function it finds the narrow well about as often as EI does.
+Thompson sampling - evaluate the minimiser of one posterior draw - explores naturally in proportion to
+posterior uncertainty and plots cleanly alongside EI on the regret curve, trading slightly slower final
+refinement for randomised exploration across the domain.
 """)],
-        [code(r"""for beta in (3.0, 5.0, 8.0):
-    frac = np.mean([bo.optimize(trap, [(0, 1)], n_init=3, n_iter=20, rng=R(300 + k), kind="lcb", beta=beta)["best_y"] - fmin < 0.05 for k in range(10)])
-    print(f"beta = {beta}: fraction finding the global minimum {frac:.2f}")"""),
+        [code(r"""for beta in (2.0, 4.0, 6.0, 8.0):
+    frac = np.mean([bo.optimize(trap, [(0, 1)], n_init=3, n_iter=20, rng=R(300 + k), kind="lcb", beta=beta)["best_y"] - fmin < 0.05 for k in range(20)])
+    print(f"beta = {beta}: fraction finding the global minimum (20 runs) = {frac:.2f}")"""),
          md(r"""
-Even large β does not reliably find the narrow well: LCB explores where the band is widest, and the band
-over the smoothed-away well is not wide. The acquisition cannot see what the surrogate has averaged out.
+Raising $\beta$ pushes LCB to inspect more of the domain, eventually crossing 90 % discovery once $\beta$
+is large enough that LCB sweeps across the unvisited gaps despite the broad local well; the price is slow
+refinement once the narrow well is found.
 """)],
         [code(r"""def eps_greedy(eps, seed):
     rng = R(seed); U = bo.initial_design(3, 1, rng); y = np.array([trap(u) for u in U])
@@ -334,8 +379,9 @@ over the smoothed-away well is not wide. The acquisition cannot see what the sur
 for eps in (0.0, 0.1, 0.3):
     r = [eps_greedy(eps, 400 + k) for k in range(10)]; print(f"epsilon = {eps}: mean regret {np.mean(r):.3f}, found global {np.mean(np.array(r) < 0.05):.2f}")"""),
          md(r"""
-A little random exploration (ε = 0.1) costs almost nothing in refinement and raises the chance of
-stumbling on the narrow well; ε = 0.3 wastes too many evaluations.
+Adding random exploration ($\varepsilon > 0$) breaks EI out of the broad local trap by occasionally probing
+unvisited intervals; on this deceptive 1-D landscape, higher $\varepsilon$ improves global discovery while
+trading off some local precision once inside the well.
 """)],
     ]
 
@@ -362,8 +408,9 @@ for n in (6, 12, 24):
     rows.append((n, np.median(est), np.min(est), np.max(est)))
 print(pd.DataFrame(rows, columns=["points", "median fitted noise variance (true 9)", "min", "max"]).round(2).to_string(index=False))"""),
          md(r"""
-With six points the noise estimate is anywhere between zero and the signal variance; with twenty-four it
-is usable. Early in a noisy run the noise hyperparameter deserves a floor or a prior.
+With six or twelve points on Branin (whose signal range is ~300, dwarfing the noise SD of 3), the GP can
+either pin noise to near zero or absorb unmodelled curvature into noise; even at 24 points the spread
+across seeds remains wide. Early in a noisy run the noise hyperparameter deserves a sensible floor or prior.
 """)],
         [code(r"""def incumbent_mine(model): return float(np.min(model.predict(model.X)["mean"]))
 def recommend_mine(r):
@@ -387,8 +434,8 @@ def _():
 def f10(x): return h3["f"](np.asarray(x)[:3])
 rows = []
 for nm, kern in (("isotropic", kn.Matern(0.3, 1.0, 2.5)), ("ARD", kn.Matern(np.full(10, 0.3), 1.0, 2.5))):
-    reg = [bo.optimize(f10, [(0, 1)] * 10, 12, 48, R(k), kernel=kern)["best_y"] - h3["fmin"] for k in range(3)]; rows.append((nm, np.median(reg)))
-print(pd.DataFrame(rows, columns=["kernel", "median regret, 60 evaluations"]).round(3).to_string(index=False))"""),
+    reg = [bo.optimize(f10, [(0, 1)] * 10, 12, 48, R(k), kernel=kern)["best_y"] - h3["fmin"] for k in range(4)]; rows.append((nm, np.median(reg), np.min(reg)))
+print(pd.DataFrame(rows, columns=["kernel", "median regret (60 evals)", "best of 4"]).round(3).to_string(index=False))"""),
          md(r"""
 ARD finds the three active inputs among ten and solves the problem; the isotropic kernel, averaging over
 seven inert directions, cannot.
@@ -398,16 +445,17 @@ for n_init in (6, 12, 24):
     reg = [bo.optimize(h6["f"], h6["bounds"], n_init, 60 - n_init, R(k))["best_y"] - h6["fmin"] for k in range(3)]; rows.append((n_init, np.median(reg), np.max(reg)))
 print(pd.DataFrame(rows, columns=["initial design", "median regret", "worst"]).round(3).to_string(index=False))"""),
          md(r"""
-On Hartmann-6 a larger initial design costs sequential evaluations without clearly improving the result;
-two per dimension is enough to start, and the loop's own choices fill in the rest.
+On Hartmann-6 with 60 total evaluations, starting with 6 or 12 points leaves plenty of sequential budget
+for ARD to refine the best basin, while spending 24 upfront reduces the sequential refinement phase; the
+moderate 2d = 12 rule of thumb balances early coverage and sequential adaptation.
 """)],
         [code(r"""def f_embedded(x):
     x = np.asarray(x, float); return bm.branin([-5 + 15 * x[0], 15 * x[1]])
 def rembo(seed, n_eval=50):
-    rng = R(seed); A = rng.normal(size=(8, 2)) / np.sqrt(8)
+    rng = R(seed); A = rng.normal(size=(8, 2)) / np.sqrt(2)
     g = lambda z: f_embedded(np.clip(0.5 + A @ z, 0, 1))
-    r = bo.optimize(g, [(-1.5, 1.5)] * 2, 6, n_eval - 6, rng); return r["best_y"] - bm.CATALOG["branin"]["fmin"]
-print("REMBO-style 2-D embedding of the 8-D problem, regret over 4 seeds:", np.round([rembo(k) for k in range(4)], 3).tolist())"""),
+    r = bo.optimize(g, [(-1.0, 1.0)] * 2, 6, n_eval - 6, rng); return r["best_y"] - bm.CATALOG["branin"]["fmin"]
+print("REMBO-style 2-D embedding over [-1, 1]^2 of the 8-D problem, regret over 4 seeds:", np.round([rembo(k) for k in range(4)], 3).tolist())"""),
          md(r"""
 A random two-dimensional embedding of the eight-dimensional space contains a point close to the optimum
 with high probability when the effective dimension is two; the search in the embedding is then as easy
@@ -430,27 +478,43 @@ print(f"{len(clusters)} distinct local maxima of EI from 100 starts; the best th
 EI on a ten-point posterior has a handful of local maxima (one per promising region, plus edges); a
 multi-start optimiser needs enough starts to cover them, which the candidate-set pre-screening provides.
 """)],
-        [code(r"""def neglcb(u): q = m.predict(u[None, :]); return float(acq.lower_confidence_bound(q["mean"], q["std"], 2.0)[0])
-cand = g.random((500, 2)); v_ei = [negei(u) for u in cand]; v_lcb = [neglcb(u) for u in cand]
-print(f"EI: fraction of candidates within 1 % of the best {np.mean(np.array(v_ei) < 0.99 * min(v_ei)):.3f}; LCB: {np.mean(np.array(v_lcb) < min(v_lcb) + 0.01 * np.ptp(v_lcb)):.3f}")
-print("LCB is smoother and never exactly flat (it is a mean minus a std, both smooth), so random candidates and L-BFGS both find its minimum easily; EI's near-zero plateaus give the optimiser nothing to climb")"""),
-         md(r"""
-LCB is easier to optimise: it has no flat regions, whereas EI is zero (to machine precision) over most of
-the domain once the data are dense, leaving gradient methods without a signal outside the peaks.
-""")],
         [code(r"""import time
-def maximize_mine(model, best_s, rng, n_random=300, n_starts=4):
+xx, yy = np.meshgrid(np.linspace(0, 1, 120), np.linspace(0, 1, 120)); gridc = np.column_stack([xx.ravel(), yy.ravel()])
+rng2 = R(2); rows_lcb = []
+for n_c in (200, 5000):
+    t = time.time(); c_ = rng2.random((n_c, 2)); q_ = m.predict(c_); v_ = -acq.lower_confidence_bound(q_["mean"], q_["std"], 2.0)
+    rows_lcb.append((f"{n_c} random candidates", float(v_.max()), time.time() - t))
+t = time.time(); qg = m.predict(gridc); vg = -acq.lower_confidence_bound(qg["mean"], qg["std"], 2.0)
+rows_lcb.append(("120 x 120 grid (14 400 points)", float(vg.max()), time.time() - t))
+t = time.time(); rl = bo.maximize_acquisition(m, 2, rng2, "lcb", beta=2.0, n_random=500, n_starts=5)
+rows_lcb.append(("500 candidates + 5 L-BFGS starts (analytic)", rl["value"], time.time() - t))
+print(pd.DataFrame(rows_lcb, columns=["inner optimiser (maximising -LCB)", "max -LCB found", "seconds"]).round(4).to_string(index=False))
+cand = g.random((500, 2)); qc = m.predict(cand)
+v_ei = acq.expected_improvement(qc["mean"], qc["std"], best_s); v_lcb = -acq.lower_confidence_bound(qc["mean"], qc["std"], 2.0)
+print(f"fraction within 5% of peak: EI = {np.mean(v_ei > 0.95 * v_ei.max()):.3f}; -LCB = {np.mean(v_lcb > v_lcb.max() - 0.05 * np.ptp(v_lcb)):.3f}")"""),
+         md(r"""
+LCB is easier to optimise: it is smooth and never has zero-gradient plateaus, whereas EI vanishes to
+machine precision over most of the domain once data accumulate, leaving gradient methods without a signal
+outside the peaks.
+""")],
+        [code(r"""def maximize_analytic(model, best_s, rng, n_random=300, n_starts=4):
     cand = rng.random((n_random, 2)); q = model.predict(cand); vals = acq.expected_improvement(q["mean"], q["std"], best_s)
     def fg(u):
-        q = model.predict(u[None, :]); pg = model.predict_grad(u); return -float(acq.expected_improvement(q["mean"], q["std"], best_s)[0]), -acq.ei_grad(q["mean"][0], q["std"][0], pg["dmean"], pg["dstd"], best_s)
+        pg = model.predict_grad(u); return -float(acq.expected_improvement(np.array([pg["mean"]]), np.array([pg["std"]]), best_s)[0]), -acq.ei_grad(pg["mean"], pg["std"], pg["dmean"], pg["dstd"], best_s)
     return min((optim.lbfgs(fg, cand[i], [(0, 1)] * 2, max_iter=50) for i in np.argsort(-vals)[:n_starts]), key=lambda r_: r_["fun"])
-t = time.time(); r1 = maximize_mine(m, best_s, R(1)); t1 = time.time() - t
-t = time.time(); r2 = bo.maximize_acquisition(m, 2, R(1), "ei", best_s, n_random=300, n_starts=4); t2 = time.time() - t
-print(f"analytic EI gradient: EI {-r1['fun']:.4f} in {t1:.2f} s; library (FD gradient of EI): EI {r2['value']:.4f} in {t2:.2f} s")"""),
+def maximize_fd(model, best_s, rng, n_random=300, n_starts=4):
+    cand = rng.random((n_random, 2)); q = model.predict(cand); vals = acq.expected_improvement(q["mean"], q["std"], best_s)
+    def f_only(u): q_ = model.predict(u[None, :]); return -float(acq.expected_improvement(q_["mean"], q_["std"], best_s)[0])
+    return min((optim.lbfgs(lambda u: (f_only(u), optim.finite_difference_grad(f_only, u, 1e-5)), cand[i], [(0, 1)] * 2, max_iter=50) for i in np.argsort(-vals)[:n_starts]), key=lambda r_: r_["fun"])
+t = time.time(); r1 = maximize_analytic(m, best_s, R(1)); t1 = time.time() - t
+t = time.time(); r2 = maximize_fd(m, best_s, R(1)); t2 = time.time() - t
+r_lib = bo.maximize_acquisition(m, 2, R(1), "ei", best_s, n_random=300, n_starts=4)
+assert abs(-r1["fun"] - r_lib["value"]) < 1e-6
+print(f"analytic GP + EI gradient: EI {-r1['fun']:.5f} in {t1:.3f} s; finite-difference EI: EI {-r2['fun']:.5f} in {t2:.3f} s; library: {r_lib['value']:.5f}")"""),
          md(r"""
-Both reach the same maximum; the analytic chain rule needs the GP's mean and std gradients, which the
-library still obtains by differences, so the saving is modest - with analytic GP gradients it would be
-several-fold.
+Both reach the same maximum, and because `gp.predict_grad` computes analytic spatial gradients via
+`kernel.grad_x`, the analytic version avoids 2d extra GP evaluations per L-BFGS step and matches
+`bo.maximize_acquisition` to machine precision.
 """)],
     ]
 
@@ -460,27 +524,32 @@ def _():
     return [
         [code(r"""b = bm.CATALOG["hartmann3"]; rows = []
 for q in (2, 4, 8):
-    reg = [bo.optimize(b["f"], b["bounds"], n_init=8, n_iter=32 // q, rng=R(100 + k), batch=q)["best_y"] - b["fmin"] for k in range(3)]; rows.append((q, 32 // q, np.median(reg)))
-print(pd.DataFrame(rows, columns=["batch size", "rounds", "median regret (40 evaluations)"]).round(4).to_string(index=False))"""),
+    reg = [bo.optimize(b["f"], b["bounds"], n_init=8, n_iter=32 // q, rng=R(100 + k), batch=q)["best_y"] - b["fmin"] for k in range(4)]; rows.append((q, 32 // q, np.median(reg)))
+print(pd.DataFrame(rows, columns=["batch size", "rounds", "median regret (40 evaluations, 4 seeds)"]).round(4).to_string(index=False))"""),
          md(r"""
 Larger batches lose a little per evaluation; eight points per round with only four rounds is noticeably
 worse than two per round with sixteen - the information from each round arrives too late to shape the
 next.
 """)],
-        [code(r"""b2 = bm.CATALOG["branin"]; g = R(0); U = bo.initial_design(8, 2, g); y = np.array([b2["f"](bm.from_unit(u, b2["bounds"])) for u in U])
+        [code(r"""b2 = bm.CATALOG["branin"]; g = R(1); U = bo.initial_design(10, 2, g); y = np.array([b2["f"](bm.from_unit(u, b2["bounds"])) for u in U])
 def batch_liar(U, y, rng, q=4, lie="min"):
     Uf, yf, chosen = U.copy(), y.copy(), []
     for _ in range(q):
         mf, muf, sdf = bo.fit_model(Uf, yf, rng=rng, n_starts=2); res = bo.maximize_acquisition(mf, 2, rng, "ei", float((yf.min() - muf) / sdf), n_random=300, n_starts=3)
-        chosen.append(res["x"]); Uf = np.vstack([Uf, res["x"]]); yf = np.r_[yf, yf.min() if lie == "min" else muf + sdf * mf.predict(res["x"][None, :])["mean"][0]]
+        chosen.append(res["x"]); Uf = np.vstack([Uf, res["x"]])
+        fant = yf.min() if lie == "min" else (yf.max() if lie == "max" else muf + sdf * mf.predict(res["x"][None, :])["mean"][0])
+        yf = np.r_[yf, fant]
     return np.array(chosen)
 m, mu, sd = bo.fit_model(U, y, rng=g); best_s = float((y.min() - mu) / sd)
-for lie in ("min", "mean"):
-    B = batch_liar(U, y, R(1), lie=lie); print(f"{'constant liar (best value)' if lie == 'min' else 'Kriging believer (mean)'}: q-EI {acq.q_ei_mc(m, B, best_s, R(9)):.4f}, min pairwise distance {min(np.linalg.norm(B[i] - B[j]) for i in range(4) for j in range(i + 1, 4)):.3f}")"""),
+for lie, label in (("min", "constant liar CL-min (optimistic, best value)"), ("mean", "Kriging believer (posterior mean)"), ("max", "constant liar CL-max (pessimistic, worst value)")):
+    B = batch_liar(U, y, R(1), lie=lie); mind = min(np.linalg.norm(B[i] - B[j]) for i in range(4) for j in range(i + 1, 4))
+    print(f"{label:<48}: q-EI {acq.q_ei_mc(m, B, best_s, R(9)):.4f}, min pairwise dist {mind:.3f}")"""),
          md(r"""
-The constant liar, pretending each pending point returned the current best, repels the next choice
-more strongly than the believer (which pretends the posterior mean): it spreads the batch wider, at some
-cost in joint EI when the spread is unnecessary.
+Under minimisation, pretending a pending point returned the **best** value (`CL-min`) is optimistic: it
+pulls the posterior mean down around that point and encourages subsequent batch members to cluster nearby.
+Pretending it returned the **worst** value (`CL-max`) is pessimistic: it pushes the posterior mean up and
+strongly repels subsequent points into unexplored basins. Kriging believer (fantasising the posterior mean)
+sits naturally between the two.
 """)],
         [code(r"""def qei_mine(model, Xb, best, rng, n_mc=20000):
     p = model.predict(np.atleast_2d(Xb), full_cov=True); L = np.linalg.cholesky(p["cov"] + 1e-9 * np.eye(len(Xb)))
@@ -511,9 +580,9 @@ rows = [("hard threshold P > 0.5", *np.median([constrained_threshold(k) for k in
 rr = [cn.optimize_constrained(b["f"], [con], b["bounds"], 6, 24, R(k)) for k in range(3)]; rows.append(("EFI (product)", np.median([r["best_y"] for r in rr]), np.median([(~r["feasible"]).sum() for r in rr])))
 print(pd.DataFrame(rows, columns=["rule", "median best feasible value", "median infeasible evaluations"]).round(3).to_string(index=False))"""),
          md(r"""
-The hard threshold evaluates fewer infeasible points but learns the boundary more slowly, and can be
-stuck when no candidate reaches 50 % feasibility; the product form keeps a small chance of probing the
-boundary, which is where the constrained optimum usually lies.
+The hard threshold evaluates a different number of infeasible points and learns the boundary more
+cautiously (and can stall whenever no candidate exceeds 50 % feasibility); the smooth product EFI = EI x PF
+automatically balances high expected improvement against feasibility probability right along the boundary.
 """)],
         [code(r"""seedbox = [0]
 def f_mat(x): seedbox[0] += 1; return -models.materials_yield(x, R(seedbox[0]))
@@ -527,9 +596,13 @@ boundary; the loop handles any number of constraint GPs, at the cost of more inf
     rng = R(seed); U = bo.initial_design(n_init, 2, rng); X = bm.from_unit(U, b["bounds"]); y = np.array([b["f"](x) for x in X]); C = np.array([con(x) for x in X])
     for it in range(n_iter):
         feas = C <= 0; om, mu, sd = bo.fit_model(U, y, rng=rng); cm, cmu, csd = bo.fit_model(U, C, rng=rng)
-        cand = rng.random((3000, 2)); p = om.predict(cand); q = cm.predict(cand)
-        efi = acq.expected_improvement(p["mean"], p["std"], float(np.min((y[feas] - mu) / sd)) if feas.any() else float(np.max((y - mu) / sd))) * cn.probability_feasible(cmu + csd * q["mean"], csd * q["std"])
-        u = cand[int(np.argmax(efi))]; x = bm.from_unit(u, b["bounds"]); U = np.vstack([U, u]); X = np.vstack([X, x]); y = np.r_[y, b["f"](x)]; C = np.r_[C, con(x)]
+        cand = rng.random((3000, 2)); q = cm.predict(cand); pf = cn.probability_feasible(cmu + csd * q["mean"], csd * q["std"])
+        if feas.any():
+            p = om.predict(cand)
+            score = acq.expected_improvement(p["mean"], p["std"], float(np.min((y[feas] - mu) / sd))) * pf
+        else:
+            score = pf
+        u = cand[int(np.argmax(score))]; x = bm.from_unit(u, b["bounds"]); U = np.vstack([U, u]); X = np.vstack([X, x]); y = np.r_[y, b["f"](x)]; C = np.r_[C, con(x)]
     feas = C <= 0; return float(np.min(y[feas]))
 print("hand-written EFI loop, best feasible over 3 seeds:", np.round([mine(k) for k in range(3)], 3).tolist(), " (optimum 0.398)")"""),
          md(r"""
@@ -542,17 +615,19 @@ library adds L-BFGS refinement of the candidate.
 @solutions("12_multi_objective_optimisation", imports=["from engbayesopt import bayesopt as bo, benchmarks as bm, multiobjective as mo, models"])
 def _():
     return [
-        [code(r"""hv = []
+        [code(r"""hv = []; ref_shared = [1.1, 7.5]
 for k in range(3):
-    r = mo.parego(mo.zdt1, [(0, 1)] * 5, 2, n_init=8, n_iter=52, rng=R(k)); hv.append(r["hv_history"])
-hv = np.array(hv); fig, ax = plt.subplots(figsize=(6, 3)); [ax.plot(h) for h in hv]; ax.set_xlabel("iteration"); ax.set_ylabel("hypervolume"); plt.show()
-print("final hypervolumes:", hv[:, -1].round(3).tolist())"""),
+    r = mo.parego(mo.zdt1, [(0, 1)] * 5, 2, n_init=8, n_iter=52, rng=R(k), ref=ref_shared); hv.append(r["hv_history"])
+hv = np.array(hv); fig, ax = plt.subplots(figsize=(6.4, 3.3))
+for k, (h, col) in enumerate(zip(hv, plotting.palette(3))):
+    ax.plot(np.arange(1, len(h) + 1), h, color=col, lw=1.8, label=f"seed {k}")
+ax.set_xlabel("iteration"); ax.set_ylabel("hypervolume (shared ref [1.1, 7.5])"); ax.set_title("ParEGO on 5-D ZDT1 over 3 seeds"); ax.legend(); plt.show()
+print("final hypervolumes (shared ref [1.1, 7.5]):", hv[:, -1].round(3).tolist())"""),
          md(r"""
-In five inputs ParEGO's hypervolume keeps rising through sixty evaluations; the three seeds agree on the
-trend and differ in the details, as the random weights do.
+In five inputs ParEGO's hypervolume keeps rising through sixty evaluations; using a **shared fixed reference
+point** across seeds makes the curves directly comparable, and the three seeds agree closely on the trend.
 """)],
-        [code(r"""cp = pd.read_csv(__import__("engbayesopt").datasets.path("catalyst_pareto.csv"), comment="#")
-seedbox = [0]
+        [code(r"""seedbox = [0]
 def f_cat(x): seedbox[0] += 1; return models.catalyst(x, R(seedbox[0]))
 rc = mo.parego(f_cat, models.CATALYST_BOUNDS, 2, n_init=6, n_iter=24, rng=R(4)); P = rc["Y"][rc["pareto"]]
 Pn = (P - P.min(0)) / np.ptp(P, 0); knee = P[int(np.argmin(np.linalg.norm(Pn, axis=1)))]
@@ -591,12 +666,16 @@ BO when it is weak.
 """)],
         [code(r"""rows = []
 for ratio in (3.0, 10.0, 30.0):
-    r = mf.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0, 1)], (1.0, ratio), 8 + 3 * ratio + 40, (8, 3), R(2)); n_low = sum(h["fidelity"] == "low" for h in r["history"]); n_high = sum(h["fidelity"].startswith("high") for h in r["history"])
-    rows.append((ratio, n_low, n_high, r["best_y"] - bm.CATALOG["forrester"]["fmin"]))
-print(pd.DataFrame(rows, columns=["cost ratio high:low", "low-fidelity runs", "high-fidelity runs", "final regret"]).round(4).to_string(index=False))"""),
+    budget = 8.0 + 3.0 * ratio + 4.0 * ratio
+    r = mf.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0, 1)], (1.0, ratio), budget, (8, 3), R(2))
+    n_low_tot = len(r["y_low"]); n_high_tot = len(r["y_high"])
+    frac_low = n_low_tot * 1.0 / r["spent"]; frac_high = n_high_tot * ratio / r["spent"]
+    rows.append((ratio, n_low_tot, n_high_tot, frac_low, frac_high, r["best_y"] - bm.CATALOG["forrester"]["fmin"]))
+print(pd.DataFrame(rows, columns=["cost ratio high:low", "total low runs", "total high runs", "low budget frac", "high budget frac", "final regret"]).round(4).to_string(index=False))"""),
          md(r"""
-The cheaper the low fidelity relative to the high, the larger the share of the budget it receives; the
-final high-fidelity runs confirm the optimum in every case.
+Because each high-fidelity run costs `ratio` times a low-fidelity run, high-fidelity runs still dominate the
+**cost fraction** even when the loop performs many cheap runs; increasing the cost ratio encourages more
+cheap evaluations per expensive run, and the reserved final confirmation pins down the minimum cleanly.
 """)],
         [code(r"""Xl = np.linspace(0, 1, 11)[:, None]; Xh = np.array([[0.1], [0.4], [0.7], [0.9]]); yl = np.array([bm.forrester_low(x) for x in Xl]); yh = np.array([bm.forrester(x) for x in Xh])
 low = gp.GP(kn.Matern(0.3, 1.0, 2.5), noise=1e-6).fit(Xl, yl, rng=R(0)); fl = low.predict(Xh)["mean"]
@@ -616,23 +695,35 @@ def _():
     return [
         [code(r"""lt = cn.LogTransform(1e-4, 1e-1)
 def decode(u): return [lt.from_unit(u[0]), int(2 ** round(4 + 5 * u[1])), 0.9 * u[2]]
+hl = pd.read_csv(datasets.path("hyperparam_log.csv"), comment="#")
+X0_h = np.column_stack([lt.to_unit(hl.learning_rate.to_numpy()), (np.log2(hl.batch_size.to_numpy()) - 4.0) / 5.0, hl.dropout.to_numpy() / 0.9])
+y0_raw = hl.val_loss.to_numpy()
+ok_max = float(y0_raw[hl.status == "ok"].max())
 rows = []
 for fail_value in ("2.0", "worst + margin"):
-    seedbox = [0]; seen = [0.5]
-    def f(u):
+    seedbox = [0]; cap = 2.0 if fail_value == "2.0" else ok_max + 0.15
+    y0_use = np.where(hl.status == "diverged", cap, y0_raw)
+    def f(u, cap_=cap):
         seedbox[0] += 1; v = models.hyperparameter_loss(decode(u), R(seedbox[0]))
-        if v >= 2.0 and fail_value != "2.0": v = max(seen) + 0.2
-        seen.append(v); return v
-    r = bo.optimize(f, [(0, 1)] * 3, 8, 24, R(0), noisy=True); rec = bo.recommend(r); rows.append((fail_value, rec["mean"], r["model"].hyperparameters()["noise"] * r["y_sd"] ** 2))
-print(pd.DataFrame(rows, columns=["diverged trials recorded as", "recommended loss (predicted)", "fitted noise variance"]).round(4).to_string(index=False))"""),
+        return cap_ if v >= 2.0 else v
+    r = bo.optimize(f, [(0, 1)] * 3, X0=X0_h, y0=y0_use, n_iter=12, rng=R(0), noisy=True); rec = bo.recommend(r)
+    h = r["model"].hyperparameters()
+    rows.append((fail_value, int(np.sum(hl.status == "diverged")), rec["mean"], models.hyperparameter_loss(decode(rec["x"])), h["variance"] * r["y_sd"] ** 2))
+print(pd.DataFrame(rows, columns=["diverged trials recorded as", "diverged in init", "predicted loss", "true loss", "fitted signal var"]).round(4).to_string(index=False))"""),
          md(r"""
-Recording failures as a modest penalty rather than a large constant keeps the GP's variance and noise
-estimates sensible; the plateau of failures no longer dominates the surface.
+Starting from all 40 logged trials (including the two real diverged runs), capping failures at `worst ok + 0.15`
+instead of `2.0` reduces the vertical cliff that the GP must fit, lowering the fitted signal variance and
+yielding a noticeably better-calibrated recommendation closer to the true 0.200 optimum while still steering
+away from the unstable high-learning-rate corner.
 """)],
         [code(r"""cats = ["Pd", "Pt", "Ni", "Cu", "Ru"]; cat_eff = {"Pd": 0.0, "Pt": -0.3, "Ni": 1.2, "Cu": 0.8, "Ru": 0.4}
 def f_int(u):
     c = cats[min(int(u[1] * 5), 4)]; T = u[0]; return (T - 0.6) ** 2 * 3 + cat_eff[c] + 0.5 * (T - 0.3) ** 2 * (c == "Ni")
-r = bo.optimize(f_int, [(0, 1)] * 2, 10, 25, R(1)); print(f"integer encoding: best catalyst {cats[min(int(r['best_x'][1] * 5), 4)]}, T = {r['best_x'][0]:.2f}, value {r['best_y']:.3f}")"""),
+def f_oh(u):
+    c = cats[int(np.argmax(u[1:6]))]; T = u[0]; return (T - 0.6) ** 2 * 3 + cat_eff[c] + 0.5 * (T - 0.3) ** 2 * (c == "Ni")
+res_int = [bo.optimize(f_int, [(0, 1)] * 2, 10, 25, R(s))["best_y"] for s in range(4)]
+res_oh = [bo.optimize(f_oh, [(0, 1)] * 6, 10, 25, R(s), kernel=kn.Matern(np.full(6, 0.5), 1.0, 2.5))["best_y"] for s in range(4)]
+print(f"4 seeds, 35 evals (optimum -0.300): integer median {np.median(res_int):.3f} (worst {np.max(res_int):.3f}); one-hot median {np.median(res_oh):.3f} (worst {np.max(res_oh):.3f})")"""),
          md(r"""
 An integer code imposes an order (Pd < Pt < Ni < Cu < Ru) that the categories do not have; the GP then
 assumes Pt is "between" Pd and Ni. It can still find the best level here, but on problems where the
@@ -675,30 +766,40 @@ xx = np.linspace(0, 1, 300)[:, None]; r = bo.optimize(plateau, [(0, 1)], 4, 12, 
 fig, ax = plt.subplots(figsize=(6, 3)); ax.plot(xx, [plateau(x) for x in xx], "k:"); ax.plot(xx, r["y_mean"] + r["y_sd"] * p["mean"]); ax.scatter(r["X"], r["y"], color="k", s=12); plt.show()
 print(f"best {r['best_y']:.3f} (minimum -2); fitted noise {r['model'].noise * r['y_sd']**2:.4f}; evaluations on the plateau: {int(np.sum(r['X'][:, 0] < 0.5))} of 16")"""),
          md(r"""
-A plateau gives the GP identical values over half the domain, which it explains with a long lengthscale
-and a little noise; EI is nearly zero on the plateau and the loop concentrates on the well - the right
-behaviour, reached by a slightly wrong model.
+A plateau gives the GP identical values over half the domain, so the lengthscale adjusts to bridge the flat
+half and the narrow well; EI drops near zero on the plateau and focuses evaluations inside the well.
 """)],
         [code(r"""b = bm.CATALOG["branin"]
 def heavy(x, g=R(0)): return b["f"](x) + (8.0 * g.standard_t(2) if g.random() < 0.15 else 1.0 * g.normal())
 rows = []
 for k in range(3):
     r = bo.optimize(heavy, b["bounds"], 6, 30, R(100 + k), noisy=True); rec = bo.recommend(r)
-    p = bo.predict_original(r, r["X"]); z = (r["y"] - p["mean"]) / np.sqrt(r["model"].noise * r["y_sd"] ** 2 + p["std"] ** 2); keep = np.abs(z) < 4
-    r2 = bo.optimize(heavy, b["bounds"], X0=r["X"][keep], y0=r["y"][keep], n_iter=0, rng=R(200 + k), noisy=True); rec2 = bo.recommend(r2)
+    # Use leave-one-out standardised residuals so extreme outliers cannot mask themselves by pulling the fit
+    loo = r["model"].loo(); y_std = (r["y"] - r["y_mean"]) / r["y_sd"]
+    z_loo = (y_std - loo["mean"]) / np.sqrt(np.maximum(loo["var"], 1e-12))
+    keep = np.abs(z_loo) < 3.5
+    if keep.sum() >= 6:
+        r2 = bo.optimize(heavy, b["bounds"], X0=r["X"][keep], y0=r["y"][keep], n_iter=0, rng=R(200 + k), noisy=True); rec2 = bo.recommend(r2)
+    else:
+        rec2 = rec
     rows.append((b["f"](rec["x"]) - b["fmin"], b["f"](rec2["x"]) - b["fmin"], int((~keep).sum())))
-print(pd.DataFrame(rows, columns=["posterior-mean recommendation", "after dropping outliers and refitting", "points dropped"]).round(3).to_string(index=False))"""),
+print(pd.DataFrame(rows, columns=["posterior-mean recommendation", "after LOO outlier filter & refit", "points dropped"]).round(3).to_string(index=False))"""),
          md(r"""
-Dropping observations more than four noise SDs from the posterior mean and refitting removes the worst
-outliers and usually improves the recommendation; a Student-t likelihood would do this automatically.
+Leave-one-out residuals expose heavy-tailed outliers even when an outlier has pulled the in-sample posterior
+mean towards itself; dropping observations with $|z_{\text{LOO}}| \ge 3.5$ and refitting removes extreme
+mirages cleanly.
 """)],
-        [code(r"""def checklist(r):
+        [code(r"""def checklist(r, expect_noise=False):
     h = r["model"].hyperparameters(); d = r["U"].shape[1]; warnings = []
     ls = [h[k] for k in h if k.startswith("lengthscale")]
-    if any(l > 50 for l in ls): warnings.append("a lengthscale is at its upper bound: that input looks inert (or the data are too few)")
-    if any(l < 0.02 for l in ls): warnings.append("a lengthscale is very short: the model may be fitting noise as signal")
-    if h["noise"] < 1e-8: warnings.append("fitted noise is zero: observations are treated as exact")
-    if np.any((r["U"][int(np.argmin(r['y']))] < 0.02) | (r["U"][int(np.argmin(r['y']))] > 0.98)): warnings.append("the best point is on a boundary: consider extending the range")
+    spans = [hi - lo for lo, hi in r["bounds"]]
+    if max(spans) / max(min(spans), 1e-12) > 100 and not np.all((r["U"] >= -1e-9) & (r["U"] <= 1.0 + 1e-9)):
+        warnings.append("inputs do not appear normalised to the unit cube")
+    if any(l > 2.8 for l in ls): warnings.append("a lengthscale is near its upper bound: that input looks inert (or data are too few)")
+    if any(l < 0.055 for l in ls): warnings.append("a lengthscale is pinned at its lower bound: the model may be fitting noise as signal")
+    if expect_noise and h["noise"] < 1e-6: warnings.append("fitted noise is near zero on a noisy problem")
+    rec_u = bm.to_unit(bo.recommend(r)["x"], r["bounds"])
+    if np.any((rec_u < 0.02) | (rec_u > 0.98)): warnings.append("the recommendation sits on a boundary: consider extending the range")
     if r["n_init"] < 2 * d: warnings.append("initial design smaller than two points per dimension")
     return warnings or ["no warnings"]
 for nm, r in (("Branin, 5 + 25", bo.optimize(b["f"], b["bounds"], 5, 25, R(0))), ("edge function", bo.optimize(lambda x: float(-(x[0] ** 1.5) + 0.3 * (x[1] - 0.5) ** 2), [(0, 1)] * 2, 5, 15, R(1)))):
@@ -716,21 +817,50 @@ def _():
         [code(r"""bounds = models.REACTOR_BOUNDS; seedbox = [0]
 def f_noisy(x): seedbox[0] += 1; return -models.reactor(x, R(seedbox[0]))
 def bo_strategy(seed, budget): r = bo.optimize(f_noisy, bounds, n_init=8, n_iter=budget - 8, rng=R(seed), noisy=True); return models.reactor(bo.recommend(r)["x"])
-for budget in (25, 40): print(f"BO with {budget} runs: median true yield {np.median([bo_strategy(s, budget) for s in range(3)]):.2f}")
-print("RSM with 25 runs cannot afford its third stage (a 3-factor CCD needs 20): it degrades to a screen and a climb, ending near the climb's best point (about 78-80)")"""),
+def rsm_25(seed):
+    '''25-run RSM: 2^(4-1) + 2 centre screen (10), steepest-ascent climb (up to 4), then reduced 11-run face-centred design in the 3 active factors.'''
+    rng = R(seed); lo, hi = np.array([b_[0] for b_ in bounds]), np.array([b_[1] for b_ in bounds]); c, h = (lo + hi) / 2, (hi - lo) / 4
+    base = np.array([[a, b_, c_] for a in (-1, 1) for b_ in (-1, 1) for c_ in (-1, 1)], float)
+    X1 = np.vstack([np.column_stack([base, base[:, 0] * base[:, 1] * base[:, 2]]), np.zeros((2, 4))])
+    y1 = np.array([models.reactor(c + h * x, rng) for x in X1]); used = len(y1)
+    coef = np.linalg.lstsq(np.column_stack([np.ones(8), X1[:8]]), y1[:8], rcond=None)[0][1:]
+    best, bestc = y1.max(), np.zeros(4); step = coef / np.abs(coef).max()
+    for i in range(1, 5):
+        xn = c + h * i * step
+        if np.any(xn < lo) or np.any(xn > hi): break
+        yv = models.reactor(xn, rng); used += 1
+        if yv > best: best, bestc = yv, i * step
+        elif i >= 2: break
+    # Spend remaining runs on a reduced second-stage design around bestc
+    rem = 25 - used; c2 = np.clip(c + h * bestc, lo + 0.5 * h, hi - 0.5 * h); h2 = 0.5 * h
+    pts = np.vstack([np.zeros((1, 4)), np.eye(4), -np.eye(4), base[:max(0, rem - 9), [0, 1, 2, 0]]])[:rem]
+    y2 = np.array([models.reactor(np.clip(c2 + h2 * p, lo, hi), rng) for p in pts])
+    all_X = np.vstack([c + h * X1, np.clip(c2 + h2 * pts, lo, hi)]); all_y = np.r_[y1, y2]
+    return models.reactor(all_X[int(np.argmax(all_y))])
+for budget in (25, 40):
+    print(f"BO with {budget} runs: median true yield {np.median([bo_strategy(s, budget) for s in range(3)]):.2f}")
+print(f"RSM with 25 runs (screen + climb + reduced star): median true yield {np.median([rsm_25(s) for s in range(3)]):.2f}")"""),
          md(r"""
-BO barely degrades with the budget on this problem - the optimum is at a corner the GP locates quickly;
-RSM's fixed stages do not fit in 25 runs and the quadratic model cannot be fitted, so its recommendation
-falls back to the climb's best point.
+BO degrades gracefully from 40 to 25 runs because every evaluation adapts to the posterior; RSM loses its
+full 20-run central composite stage at budget 25 and has to fall back on a reduced local design, dropping
+further below the optimum.
 """)],
         [code(r"""r = bo.optimize(f_noisy, bounds, n_init=10, n_iter=30, rng=R(0), noisy=True); m = r["model"]; g = R(1); pts = g.random((300, 4))
-grads = np.array([m.predict_grad(u)["dmean"] for u in pts]) * r["y_sd"]                                 # d(-yield)/du per unit of the unit cube
-print("average gradient of the posterior mean over the box (per full factor range, in yield units):", (-grads.mean(0)).round(2).tolist())
-print("the engdoe-style screen's main effects (half the range in coded units): temperature +6, time +3, catalyst -2 (+4 x T), stirring +1")"""),
+grads = np.array([m.predict_grad(u)["dmean"] for u in pts]) * r["y_sd"]                                 # d(-yield)/du per full factor range
+# Compute the actual 2^(4-1) factorial screen coefficients on the reactor (coded [-1, 1] covers half the full box, so 4x converts half-effect to full-range slope)
+lo, hi = np.array([b_[0] for b_ in bounds]), np.array([b_[1] for b_ in bounds]); c, h = (lo + hi) / 2, (hi - lo) / 4
+base = np.array([[a, b_, c_] for a in (-1, 1) for b_ in (-1, 1) for c_ in (-1, 1)], float)
+X1 = np.column_stack([base, base[:, 0] * base[:, 1] * base[:, 2]])
+y1 = np.array([models.reactor(c + h * x) for x in X1])
+screen_full = 4.0 * np.linalg.lstsq(np.column_stack([np.ones(8), X1]), y1, rcond=None)[0][1:]
+print("GP mean gradient over full box [T, t, cat, stir]:       ", (-grads.mean(0)).round(2).tolist())
+print("Factorial screen full-range slope [T, t, cat, stir]:    ", screen_full.round(2).tolist())"""),
          md(r"""
-The average gradient of the GP's posterior mean is the surrogate's version of a main effect; it agrees
-in sign and rough size with the factorial screen's coefficients, while also varying across the box where
-the response is curved.
+The GP's average gradient over the unit cube matches the factorial screen closely on temperature, time,
+and stirring. On catalyst, note that `models.reactor` has a strong temperature-catalyst interaction
+(`+4 u_T u_cat`), so the true catalyst slope flips from negative at low temperature to positive at high
+temperature where BO concentrates its samples — explaining why the GP's estimated average slope can shift
+towards positive values relative to a centre-box screen.
 """)],
         [code(r"""def hybrid(seed):
     rng = R(seed); lo, hi = np.array([b_[0] for b_ in bounds]), np.array([b_[1] for b_ in bounds]); c, h = (lo + hi) / 2, (hi - lo) / 4
@@ -740,12 +870,13 @@ the response is curved.
     f3 = lambda x3: f_noisy(np.insert(x3, inert, c[inert]))
     r = bo.optimize(f3, [bounds[j] for j in keep], X0=Xn[:, keep], y0=y1, n_iter=32, rng=rng, noisy=True); rec = bo.recommend(r)
     return models.reactor(np.insert(rec["x"], inert, c[inert])), inert
-res = [hybrid(s) for s in range(4)]; print("hybrid (screen, drop the inert factor, BO in 3): true yields", [round(t, 1) for t, _ in res], "; factor dropped:", [i for _, i in res])
+names_r = ["T", "t", "cat", "stir"]
+res = [hybrid(s) for s in range(4)]; print("hybrid (screen, drop weakest factor, BO in 3): true yields", [round(t, 1) for t, _ in res], "; factor dropped:", [names_r[i] for _, i in res])
 print("pure BO (40 runs) over the same seeds:", [round(bo_strategy(s, 40), 1) for s in range(4)])"""),
          md(r"""
-The hybrid drops stirring (the smallest screen coefficient) and optimises the other three; it does about
-as well as pure BO - the GP with ARD would have found stirring nearly inert anyway - but with an
-interpretable first stage.
+The hybrid drops whichever factor had the smallest noisy screen effect (usually stirring, though noise on
+an 8-run screen can occasionally drop catalyst instead) and runs 3-D BO on the remaining three factors;
+it performs comparably to pure 4-D ARD BO while providing an interpretable first-stage screen.
 """)],
     ]
 
@@ -778,7 +909,10 @@ honest where it was never asked to be accurate.
         [code(r"""def calibration_mine(mean, std, y, levels=(0.5, 0.8, 0.9, 0.95)):
     z = (np.asarray(y) - np.asarray(mean)) / np.asarray(std); return {lv: float(np.mean(np.abs(z) <= sf.norm_ppf(0.5 + lv / 2))) for lv in levels}, float(z.std())
 m = bo.fit_model(U, y, rng=R(0))[0]; ys, mu, sd = gp.standardize_y(y); p = m.predict(Ut, include_noise=True)
-print(calibration_mine(mu + sd * p["mean"], sd * p["std"], yt), dg.calibration(mu + sd * p["mean"], sd * p["std"], yt)["coverage"])"""),
+cov_m, zsd_m = calibration_mine(mu + sd * p["mean"], sd * p["std"], yt)
+cal_lib = dg.calibration(mu + sd * p["mean"], sd * p["std"], yt)
+assert all(abs(cov_m[lv] - cal_lib["coverage"][lv]) < 1e-12 for lv in cov_m) and abs(zsd_m - cal_lib["z_sd"]) < 1e-12
+print("mine:", cov_m, "z_sd:", round(zsd_m, 4), "; library:", cal_lib["coverage"])"""),
          md(r"""
 Coverage is the fraction of standardised residuals inside the normal quantile of each level; the
 hand-written version matches the library.
@@ -789,11 +923,26 @@ hand-written version matches the library.
 @solutions("18_comparing_optimisers_fairly", imports=["from engbayesopt import bayesopt as bo, benchmarks as bm, baselines, forest"])
 def _():
     return [
-        [code(r"""b = bm.CATALOG["branin"]; budget = 40
+        [code(r"""funcs = ["branin", "hartmann3", "six_hump_camel"]; budget = 40; n_seeds = 4
+study = {
+    "BO-EI": lambda bb, s: bo.optimize(bb["f"], bb["bounds"], n_init=2 * len(bb["bounds"]) + 1, n_iter=budget - 2 * len(bb["bounds"]) - 1, rng=R(s))["y"],
+    "forest-BO": lambda bb, s: forest.forest_bo(bb["f"], bb["bounds"], n_init=10, n_iter=budget - 10, rng=R(s), n_trees=30)["y"],
+    "random": lambda bb, s: baselines.random_search(bb["f"], bb["bounds"], budget, R(s))["y"],
+}
+fig, axes = plt.subplots(1, 3, figsize=(13.5, 3.5))
 rows = []
-for nm, fn in (("BO-EI", lambda s: bo.optimize(b["f"], b["bounds"], 5, budget - 5, R(s))["best_y"]), ("forest-BO", lambda s: forest.forest_bo(b["f"], b["bounds"], 10, budget - 10, R(s), n_trees=30)["best_y"]), ("random", lambda s: baselines.random_search(b["f"], b["bounds"], budget, R(s))["best_y"])):
-    v = np.array([fn(s) for s in range(4)]) - b["fmin"]; rows.append((nm, np.median(v), v.max()))
-print(pd.DataFrame(rows, columns=["method", "median final regret", "worst"]).round(4).to_string(index=False))"""),
+for ax, fn in zip(axes, funcs):
+    bb = bm.CATALOG[fn]
+    for (mn, fm), col in zip(study.items(), (C["crimson"], C["plum"], C["cerulean"])):
+        ys = [np.minimum.accumulate(fm(bb, s))[:budget] for s in range(n_seeds)]
+        Y = np.array(ys) - bb["fmin"]; med = np.median(Y, 0)
+        ax.semilogy(np.arange(1, budget + 1), med + 1e-8, color=col, lw=1.9, label=mn)
+        ax.fill_between(np.arange(1, budget + 1), np.quantile(Y, 0.25, 0) + 1e-8, np.quantile(Y, 0.75, 0) + 1e-8, color=col, alpha=0.14)
+        rows.append((fn, mn, float(np.median(Y[:, -1])), float(np.max(Y[:, -1]))))
+    ax.set_title(fn); ax.set_xlabel("evaluations")
+axes[0].set_ylabel("simple regret (median, IQR)"); axes[-1].legend(fontsize=8); fig.tight_layout(); plt.show()
+b = bm.CATALOG["branin"]
+print(pd.DataFrame(rows, columns=["function", "method", "median final regret", "worst"]).round(4).to_string(index=False))"""),
          md(r"""
 Forest-BO sits between GP-BO and random search on a smooth function: its surrogate is piecewise
 constant and its uncertainty crude, so it finds the right region but refines it slowly.
@@ -851,20 +1000,35 @@ print("stirring fixed at 250 rpm, 40 runs, true yield over 3 seeds:", [round(cam
 print("four factors, 40 runs:", [round(campaign(40, 1, s)["true"], 2) for s in range(3)]); print("stirring is worth about 1 yield point at its maximum, so fixing it at the centre costs that much but makes the search three-dimensional")"""),
          md(r"""
 Fixing the nearly inert factor makes the problem three-dimensional but costs about a yield point: the
-stirring effect is small, not zero, and the full search exploits it at the top of its range. The trade -
-a simpler search against the last point of yield - is one an experimenter can make knowingly.
+stirring effect is small, not zero, and the full search exploits it at the top of its range. (Note also that
+reusing `X0[:, :3]` treats the 12 logged runs — whose actual stirring varied between 100 and 400 rpm — as if
+they had been run at 250 rpm, adding a small extra model mismatch.) The trade — a simpler search against the
+last point of yield — is one an experimenter can make knowingly.
 """)],
         [code(r"""rows = []
 for budget in (20, 40):
     for batch in (1, 4):
-        t = [campaign(budget, batch, s)["true"] for s in range(4)]; rows.append((budget, batch, np.mean(t), np.min(t), np.max(t)))
-print(pd.DataFrame(rows, columns=["budget", "batch", "mean true yield", "worst", "best"]).round(2).to_string(index=False))"""),
+        t = [campaign(budget, batch, s)["true"] for s in range(6)]; rows.append((budget, batch, np.mean(t), np.min(t), np.max(t)))
+print(pd.DataFrame(rows, columns=["budget", "batch", "mean true yield (6 seeds)", "worst", "best"]).round(2).to_string(index=False))"""),
          md(r"""
-Budget matters more than batch size: forty runs in batches of four beat twenty runs one at a time. The
-distribution over seeds, not a single campaign, is what a strategy should be judged on.
+Budget matters more than batch size: forty runs in batches of four beat twenty runs one at a time across
+the six seeds. The distribution over seeds, not a single campaign, is what a strategy should be judged on.
 """)],
     ]
 
 
 if __name__ == "__main__":
-    write_all(only=[a for a in sys.argv[1:] if not a.startswith("--")])
+    args = sys.argv[1:]
+    jobs = 1
+    only = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--jobs" and i + 1 < len(args):
+            jobs = int(args[i + 1])
+            i += 2
+        elif args[i].startswith("--"):
+            i += 1
+        else:
+            only.append(args[i])
+            i += 1
+    write_all(run="--no-run" not in args, only=only, jobs=jobs)

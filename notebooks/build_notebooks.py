@@ -3,11 +3,15 @@
 python notebooks/build_notebooks.py            # write and execute all notebooks
 python notebooks/build_notebooks.py 03 15      # only notebooks whose names start with 03 or 15
 python notebooks/build_notebooks.py --no-run   # write without executing
+python notebooks/build_notebooks.py --jobs 4   # execute in parallel across 4 workers
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 import sys
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import nbformat
@@ -16,6 +20,7 @@ from nbformat.v4 import new_code_cell, new_markdown_cell, new_notebook
 HERE = Path(__file__).resolve().parent
 NOTEBOOKS: dict[str, list] = {}
 EXTRAS: dict[str, dict] = {}
+REPO_SLUG = "ktwyw/engbayesopt"
 
 COLAB = """try:                      # on Google Colab (or anywhere engbayesopt is missing): install it from GitHub
     import engbayesopt
@@ -23,15 +28,9 @@ except ImportError:
     import subprocess, sys
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "git+https://github.com/ktwyw/engbayesopt"], check=True)"""
 
-STYLE = '''plt.rcParams.update({"figure.figsize": (7, 4), "figure.dpi": 90, "axes.grid": True, "grid.alpha": 0.3,
-                     "axes.spines.top": False, "axes.spines.right": False})
-
-import inspect
-from IPython.display import Code
-
-def show_source(obj):
-    """Display the source code of a library function or class."""
-    return Code(inspect.getsource(obj), language="python")
+STYLE = '''from engbayesopt import plotting
+plotting.use_style(dpi=100)
+C = plotting.COLORS
 
 R = np.random.default_rng      # R(seed): a fresh, reproducible generator
 
@@ -46,6 +45,41 @@ def md(text):
 
 def code(text):
     return new_code_cell(text.strip("\n"))
+
+
+def colab_badge(rel_path: str) -> str:
+    url = f"https://colab.research.google.com/github/{REPO_SLUG}/blob/main/{rel_path}"
+    return f"[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)]({url})"
+
+
+def with_colab_badge(cell, rel_path: str):
+    """Insert a Google Colab launch badge directly beneath the H1 title of cell 0."""
+    lines = cell.source.splitlines()
+    badge = colab_badge(rel_path)
+    if badge in cell.source:
+        return cell
+    if lines and lines[0].startswith("# "):
+        new_src = "\n".join([lines[0], "", badge] + lines[1:])
+    else:
+        new_src = badge + "\n\n" + cell.source
+    return new_markdown_cell(new_src)
+
+
+def assign_cell_ids(nb_key: str, cells: list) -> list:
+    """Assign deterministic, globally unique nbformat 4.5 cell IDs."""
+    for i, cell in enumerate(cells):
+        cell["id"] = hashlib.sha256(f"{nb_key}:{i}".encode()).hexdigest()[:12]
+    return cells
+
+
+def clean_executed_notebook(nb) -> None:
+    """Strip environment-specific Python version and wall-clock execution timing metadata."""
+    nb.nbformat = 4
+    nb.nbformat_minor = 5
+    nb.metadata["kernelspec"] = {"name": "python3", "display_name": "Python 3", "language": "python"}
+    nb.metadata["language_info"] = {"name": "python"}
+    for cell in nb.cells:
+        cell.metadata.pop("execution", None)
 
 
 def setup_cell(extra_imports=()):
@@ -69,12 +103,12 @@ space-filling design, and a sequence of choices informed by a model of the funct
 the course develops: a probabilistic model turns past evaluations into a map of where improvement is
 likely, and an acquisition function turns that map into the next experiment.
 """),
-    setup_cell(["from engbayesopt import benchmarks as bm, baselines, bayesopt as bo, gp, kernels as kn"]),
+    setup_cell(["from engbayesopt import acquisition as acq, benchmarks as bm, baselines, bayesopt as bo, gp, kernels as kn"]),
     md("## A black box and a budget of 12 evaluations"),
     code(r"""f = bm.forrester; xx = np.linspace(0, 1, 400)
-fig, ax = plt.subplots(figsize=(7, 3.5)); ax.plot(xx, [f(x) for x in xx], "k", lw=1); ax.set_xlabel("x"); ax.set_ylabel("f(x)"); ax.set_title("Forrester's function: minimum -6.02 at x = 0.757"); plt.show()
+fig, ax = plt.subplots(figsize=(7, 3.5)); ax.plot(xx, [f(x) for x in xx], color="#333333", lw=1.4); ax.set_xlabel("x"); ax.set_ylabel("f(x)"); ax.set_title("Forrester's function: minimum -6.02 at x = 0.757"); plt.show()
 grid = baselines.grid_search(f, [(0, 1)], 12); lhs = baselines.lhs_search(f, [(0, 1)], 12, R(0)); rnd = baselines.random_search(f, [(0, 1)], 12, R(1))
-print(f"best of 12: grid {grid['best_y']:.3f}, Latin hypercube {lhs['best_y']:.3f}, random {rnd['best_y']:.3f}; true minimum {bm.CATALOG['forrester']['fmin']}")"""),
+print(f"best of 12: grid {grid['best_y']:.3f}, Latin hypercube {lhs['best_y']:.3f}, random {rnd['best_y']:.3f}; true minimum {bm.CATALOG['forrester']['fmin']:.4f}")"""),
     md(r"""
 Twelve evaluations placed in advance find the general region of the minimum but not its value: the best
 grid point is a fraction of the way down the well. Each of these designs decides all twelve locations
@@ -86,7 +120,7 @@ before seeing any result, so the information in the first six is never used to p
 m = gp.GP(kn.Matern(0.2, 1.0, 2.5), noise=1e-6, fit_noise=False).fit(X4, y4, rng=R(2))
 p = m.predict(xx[:, None])
 fig, ax = plt.subplots(figsize=(7, 3.8)); ax.plot(xx, [f(x) for x in xx], "k:", lw=1, label="true f (unknown to the optimiser)")
-ax.plot(xx, p["mean"], "C0", label="posterior mean"); ax.fill_between(xx, p["mean"] - 2 * p["std"], p["mean"] + 2 * p["std"], color="C0", alpha=0.2, label="95 % band"); ax.scatter(X4, y4, color="k", zorder=3, label="4 evaluations"); ax.legend(fontsize=8); plt.show()
+ax.plot(xx, p["mean"], color=C["cobalt"], label="posterior mean"); ax.fill_between(xx, p["mean"] - 2 * p["std"], p["mean"] + 2 * p["std"], color=C["sky"], alpha=0.4, label="95 % band"); ax.scatter(X4, y4, color="#222222", zorder=3, label="4 evaluations"); ax.set_xlabel("x"); ax.set_ylabel("f(x)"); ax.legend(fontsize=8); plt.show()
 print("where is the band wide? where is the mean low? the next evaluation should go where both are true")"""),
     md(r"""
 A Gaussian process fitted to four points is a distribution over functions consistent with them: a mean
@@ -99,14 +133,14 @@ highest - which is a precise quantity the GP can compute.
 """),
     code(r"""r = bo.optimize(f, [(0, 1)], n_init=4, n_iter=8, rng=R(3))
 fig, ax = plt.subplots(figsize=(7, 3.5)); ax.plot(xx, [f(x) for x in xx], "k:", lw=1)
-ax.scatter(r["X"][:4], r["y"][:4], color="0.5", s=40, label="initial design"); ax.scatter(r["X"][4:], r["y"][4:], c=range(8), cmap="viridis", s=40, zorder=3, label="sequential choices (dark to light)")
+ax.scatter(r["X"][:4], r["y"][:4], color="0.5", s=40, label="initial design"); ax.scatter(r["X"][4:], r["y"][4:], c=range(8), cmap="josey2024", s=45, zorder=3, label="sequential choices (early to late)")
 for i, (x, y) in enumerate(zip(r["X"][4:, 0], r["y"][4:])): ax.annotate(str(i + 1), (x, y), fontsize=8, xytext=(3, 3), textcoords="offset points")
-ax.legend(fontsize=8); plt.show()
+ax.set_xlabel("x"); ax.set_ylabel("f(x)"); ax.legend(fontsize=8); plt.show()
 print(f"12 evaluations, 8 of them chosen sequentially: best {r['best_y']:.4f} (true minimum -6.0207); grid of 12: {grid['best_y']:.3f}")"""),
     md(r"""
 Four points to start, then eight chosen one at a time by maximising the expected improvement under the
-GP: the sequence first explores the uncertain regions, then homes in on the well, and the twelfth
-evaluation is within a thousandth of the minimum. The grid of twelve stopped at −5.6 and the Latin
+GP: the sequence first explores the uncertain regions, then homes in on the well, reaching within a
+few thousandths of the minimum by the twelfth evaluation. The grid of twelve stopped at −5.6 and the Latin
 hypercube at −3.8; random search happened to land near the well on this seed, which is luck rather than
 a method (notebook 06 averages over seeds). That is the whole promise of Bayesian optimisation; the rest of the course is how to make it work when the function is
 noisy, high-dimensional, constrained, multi-objective, or available at several fidelities - and how to tell
@@ -163,7 +197,7 @@ Ks = k(X, xx); mean = Ks.T @ alpha
 v = np.linalg.solve(L, Ks); var = k.diag(xx) - np.sum(v * v, axis=0)    # k(x,x) - k(x,X) K^-1 k(X,x)
 m = gp.GP(k, noise=noise, mean="zero", fit_noise=False).fit(X, y, optimize=False); p = m.predict(xx)
 print("by hand vs library: mean", np.max(np.abs(mean - p["mean"])), " variance", np.max(np.abs(var - p["var"])))
-fig, ax = plt.subplots(figsize=(7, 3.6)); ax.plot(xx, mean, "C0"); ax.fill_between(xx[:, 0], mean - 2 * np.sqrt(var), mean + 2 * np.sqrt(var), color="C0", alpha=0.2); ax.scatter(X, y, color="k", zorder=3); ax.plot(xx, m.sample(xx, 3, R(1)).T, lw=0.7, alpha=0.7); ax.set_title("posterior mean, 95 % band and three posterior samples"); plt.show()"""),
+fig, ax = plt.subplots(figsize=(7, 3.6)); ax.plot(xx, mean, color=C["cobalt"], label="posterior mean"); ax.fill_between(xx[:, 0], mean - 2 * np.sqrt(var), mean + 2 * np.sqrt(var), color=C["sky"], alpha=0.4, label="95 % band"); ax.scatter(X, y, color="#222222", zorder=3, label="observations"); ax.plot(xx, m.sample(xx, 3, R(1)).T, lw=0.9, alpha=0.75); ax.set_xlabel("x"); ax.set_ylabel("f(x)"); ax.set_title("posterior mean, 95 % band and three posterior samples"); ax.legend(loc="lower left", fontsize=8); plt.show()"""),
     md(r"""
 With K = k(X, X) + σ²I, the posterior mean at x is k(x, X) K⁻¹ y and the posterior variance is
 k(x, x) − k(x, X) K⁻¹ k(X, x). The Cholesky factor L of K makes both cheap and stable: α = K⁻¹y by two
@@ -174,9 +208,12 @@ in between - every one of them is a function the data have not ruled out.
 """),
     code(r"""from sklearn.gaussian_process import GaussianProcessRegressor
 from sklearn.gaussian_process.kernels import RBF as skRBF, WhiteKernel
-sk = GaussianProcessRegressor(skRBF(0.25) + WhiteKernel(1e-6), optimizer=None).fit(X, y)
+sk = GaussianProcessRegressor(skRBF(0.25) + WhiteKernel(1e-6), alpha=0.0, optimizer=None).fit(X, y)
 mu, sd = sk.predict(xx, return_std=True)
-print("mean agrees to", np.max(np.abs(mu - p["mean"])), "; std (scikit-learn includes the noise):", np.max(np.abs(sd - m.predict(xx, include_noise=True)["std"])))"""),
+mean_err = float(np.max(np.abs(mu - p["mean"])))
+std_err = float(np.max(np.abs(sd - m.predict(xx, include_noise=True)["std"])))
+assert mean_err < 1e-10 and std_err < 1e-9
+print(f"mean agrees to {mean_err:.2e}; std (scikit-learn includes the noise): {std_err:.2e}")"""),
     md(r"""
 The library's posterior matches scikit-learn's to machine precision. One convention to watch: some
 packages report the predictive standard deviation *including* observation noise, some the standard
@@ -188,7 +225,8 @@ deviation of the latent function; the difference is exactly σ² added to the va
 fig, ax = plt.subplots(1, 3, figsize=(13, 3.2))
 for a, nz in zip(ax, (1e-6, 0.09, 0.5)):
     mm = gp.GP(kn.RBF(0.2), noise=nz, mean="zero", fit_noise=False).fit(Xn, yn, optimize=False); pp = mm.predict(xx)
-    a.plot(xx, pp["mean"], "C0"); a.fill_between(xx[:, 0], pp["mean"] - 2 * pp["std"], pp["mean"] + 2 * pp["std"], color="C0", alpha=0.2); a.scatter(Xn, yn, color="k", s=10); a.plot(xx, np.sin(2 * np.pi * xx), "k:", lw=0.8); a.set_title(f"noise variance {nz}"); a.set_ylim(-2.5, 2.5)
+    a.plot(xx, pp["mean"], color=C["cobalt"]); a.fill_between(xx[:, 0], pp["mean"] - 2 * pp["std"], pp["mean"] + 2 * pp["std"], color=C["sky"], alpha=0.4); a.scatter(Xn, yn, color="#222222", s=12); a.plot(xx, np.sin(2 * np.pi * xx), "k:", lw=0.9); a.set_xlabel("x"); a.set_title(f"noise variance {nz}"); a.set_ylim(-2.5, 2.5)
+ax[0].set_ylabel("f(x)")
 plt.show()
 print("the data were generated with noise variance 0.09")"""),
     md(r"""
@@ -332,24 +370,25 @@ for s in starts:
     rows.append((np.exp(s[0]), np.exp(r["x"][0]), np.exp(r["x"][1]), np.exp(r["x"][2]), -r["fun"]))
 table(rows, ["start lengthscale", "fitted lengthscale", "variance", "noise", "log marginal likelihood"], "%.4f")"""),
     md(r"""
-With twelve points the likelihood surface has two maxima: starts at short lengthscales climb to a
-"fit the wiggles" solution (lengthscale 0.05) with a lower likelihood than the sensible optimum
-(lengthscale 0.19) that the longer starts reach. Which one a single optimisation finds depends on where
-it started. The library's `fit` runs L-BFGS from several random starts and keeps the best - standard
-practice, and cheap for three hyperparameters.
+With twelve points the likelihood surface has two distinct local maxima: starts at short lengthscales climb
+to a "fit the wiggles" interpolating ridge (short lengthscale, near-zero noise), whereas longer starts climb
+to the smooth, noisy solution (lengthscale near 0.2, noise near 0.04). Depending on the tiny sample, the
+interpolating ridge can even score slightly higher in marginal likelihood despite being physically worse -
+which is why both multi-start optimisation and sensible hyperparameter bounds matter.
 
 ## Against scikit-learn
 """),
     code(r"""from sklearn.gaussian_process import GaussianProcessRegressor
-from sklearn.gaussian_process.kernels import RBF as skRBF, WhiteKernel, ConstantKernel as C
+from sklearn.gaussian_process.kernels import RBF as skRBF, WhiteKernel, ConstantKernel as Ck
 m2 = gp.GP(kn.RBF(0.3, 1.0), noise=0.04, mean="zero").fit(X, y, n_starts=6, rng=R(1))
-sk = GaussianProcessRegressor(C(1.0) * skRBF(0.3) + WhiteKernel(0.04), n_restarts_optimizer=6, random_state=0).fit(X, y)
+sk = GaussianProcessRegressor(Ck(1.0) * skRBF(0.3) + WhiteKernel(0.04), alpha=0.0, n_restarts_optimizer=6, random_state=0).fit(X, y)
+assert abs(m2.log_marginal_likelihood() - float(sk.log_marginal_likelihood_value_)) < 1e-4
 print("library:", {k_: round(v, 4) for k_, v in m2.hyperparameters().items() if k_ != "mean"}, " lml", round(m2.log_marginal_likelihood(), 4))
 print("sklearn:", sk.kernel_, " lml", round(sk.log_marginal_likelihood_value_, 4))"""),
     md(r"""
-Both optimisers reach the same maximum. The noise fitted (0.04) is the variance of the noise the data
-were generated with (0.2²) - the marginal likelihood estimates it without replicates, from the roughness
-the kernel cannot explain.
+Both optimisers reach the same maximum to machine tolerance. The fitted noise variance (around 0.014 on
+this 20-point realisation, compared with the generating variance 0.2² = 0.04) is estimated without
+replicates, from the scatter the smooth kernel cannot explain; larger samples tighten the estimate.
 
 ## Too few points
 """),
@@ -398,10 +437,10 @@ vanish where σ = 0 and μ ≥ best.
     code(r"""X = np.array([[0.05], [0.3], [0.55], [0.8]]); y = np.array([bm.forrester(x) for x in X]); xx = np.linspace(0, 1, 400)[:, None]
 m = gp.GP(kn.Matern(0.2, 1.0, 2.5), noise=1e-6, fit_noise=False).fit(X, y, optimize=False); p = m.predict(xx); best = y.min()
 ei = acq.expected_improvement(p["mean"], p["std"], best); pi = acq.probability_of_improvement(p["mean"], p["std"], best); lcb = acq.lower_confidence_bound(p["mean"], p["std"], 2.0)
-fig, ax = plt.subplots(2, 1, figsize=(7, 6), sharex=True)
-ax[0].plot(xx, p["mean"], "C0"); ax[0].fill_between(xx[:, 0], p["mean"] - 2 * p["std"], p["mean"] + 2 * p["std"], color="C0", alpha=0.2); ax[0].scatter(X, y, color="k", zorder=3); ax[0].axhline(best, ls=":", color="k"); ax[0].set_title("posterior and the incumbent")
-ax[1].plot(xx, ei / ei.max(), label="EI (scaled)"); ax[1].plot(xx, pi, label="PI"); ax[1].plot(xx, (lcb.max() - lcb) / np.ptp(lcb), label="-LCB (scaled)"); ax[1].legend(fontsize=8); ax[1].set_title("acquisition functions")
-for a_, nm in zip((ei, pi, -lcb), ("EI", "PI", "LCB")): ax[1].axvline(xx[int(np.argmax(a_)), 0], ls=":", lw=0.8)
+fig, ax = plt.subplots(2, 1, figsize=(7, 5.8), sharex=True)
+ax[0].plot(xx, p["mean"], color=C["cobalt"], label="posterior mean"); ax[0].fill_between(xx[:, 0], p["mean"] - 2 * p["std"], p["mean"] + 2 * p["std"], color=C["sky"], alpha=0.4, label="95 % band"); ax[0].scatter(X, y, color="#222222", zorder=3, label="observations"); ax[0].axhline(best, ls=":", color=C["plum"], label="incumbent"); ax[0].set_ylabel("f(x)"); ax[0].set_ylim(-6.4, 2.4); ax[0].legend(loc="lower left", ncol=2, fontsize=8); ax[0].set_title("posterior and the incumbent")
+ax[1].plot(xx, ei / ei.max(), color=C["crimson"], label="EI (scaled)"); ax[1].plot(xx, pi, color=C["cobalt"], label="PI"); ax[1].plot(xx, (lcb.max() - lcb) / np.ptp(lcb), color=C["plum"], ls="--", label="-LCB (scaled)"); ax[1].set_xlabel("x"); ax[1].set_ylabel("score"); ax[1].legend(loc="upper left", fontsize=8); ax[1].set_title("acquisition functions")
+for a_, col in zip((ei, pi, -lcb), (C["crimson"], C["cobalt"], C["plum"])): ax[1].axvline(xx[int(np.argmax(a_)), 0], color=col, ls=":", lw=1.0)
 plt.show()
 print({nm: round(float(xx[int(np.argmax(a_)), 0]), 3) for a_, nm in zip((ei, pi, -lcb), ("EI argmax", "PI argmax", "LCB argmin"))})"""),
     md(r"""
@@ -412,27 +451,28 @@ between, weighing how *much* improvement is likely, not just whether.
 
 ## The exploration parameter
 """),
-    code(r"""fig, ax = plt.subplots(figsize=(7, 3.2))
-for xi in (0.0, 0.5, 2.0):
-    e = acq.expected_improvement(p["mean"], p["std"], best, xi=xi); ax.plot(xx, e / e.max(), label=f"EI, xi = {xi}: argmax {xx[int(np.argmax(e)), 0]:.2f}")
-for beta in (0.5, 5.0):
-    l = acq.lower_confidence_bound(p["mean"], p["std"], beta); ax.plot(xx, (l.max() - l) / np.ptp(l), "--", label=f"-LCB, beta = {beta}: argmin {xx[int(np.argmin(l)), 0]:.2f}")
-ax.legend(fontsize=7); plt.show()"""),
+    code(r"""fig, ax = plt.subplots(figsize=(7, 3.3))
+for xi, col in zip((0.0, 0.5, 2.0), (C["crimson"], C["coral"], C["plum"])):
+    e = acq.expected_improvement(p["mean"], p["std"], best, xi=xi); ax.plot(xx, e / e.max(), color=col, label=f"EI, xi = {xi}: argmax {xx[int(np.argmax(e)), 0]:.2f}")
+for beta, col in zip((0.5, 5.0), (C["cobalt"], C["cerulean"])):
+    l = acq.lower_confidence_bound(p["mean"], p["std"], beta); ax.plot(xx, (l.max() - l) / np.ptp(l), "--", color=col, label=f"-LCB, beta = {beta}: argmin {xx[int(np.argmin(l)), 0]:.2f}")
+ax.set_xlabel("x"); ax.set_ylabel("scaled score"); ax.legend(loc="upper left", fontsize=7.8); plt.show()"""),
     md(r"""
 EI's ξ subtracts a margin from the incumbent: a large ξ asks for big improvements, which only wide bands
-can promise, so it explores. LCB's β is the same dial: β → 0 is pure exploitation of the mean, β large is
-pure exploration of the variance. Neither parameter has a universally right value; the Srinivas schedule
-β_t ∝ log t is one principled choice, ξ = 0.01 a common practical one, and notebook 06 measures what each
-does over whole runs.
+can promise, so it explores. LCB's multiplier on σ is the same dial: small values exploit the mean, large
+values explore the variance. Neither parameter has a universally right value; the Srinivas et al. (2010)
+schedule sets β_t ∝ log t and multiplies σ by √β_t ∝ √(log t) (`acq.ucb_sqrt_beta`), while ξ = 0.01 is a
+common practical choice for EI. Notebook 06 measures what each does over whole runs.
 
 ## The gradient of EI
 """),
-    code(r"""x0 = np.array([0.87]); pg = m.predict_grad(x0); p0 = m.predict(x0[None, :])
-g_an = acq.ei_grad(p0["mean"][0], p0["std"][0], pg["dmean"], pg["dstd"], best)
+    code(r"""x0 = np.array([0.87]); pg = m.predict_grad(x0)
+g_an = acq.ei_grad(pg["mean"], pg["std"], pg["dmean"], pg["dstd"], best)
 from engbayesopt import optim
 g_fd = optim.finite_difference_grad(lambda u: float(acq.expected_improvement(m.predict(u[None, :])["mean"], m.predict(u[None, :])["std"], best)[0]), x0)
+assert np.allclose(g_an, g_fd, atol=1e-5)
 print(f"dEI/dx at x = 0.87: analytic chain rule {g_an[0]:.6f}, finite differences {g_fd[0]:.6f}")
-print("dEI = -Phi(z) dmu + phi(z) dsigma: the gradient is available wherever the GP's mean and std gradients are, so EI can be maximised by gradient methods (notebook 09)")"""),
+print("dEI = -Phi(z) dmu + phi(z) dsigma: with analytic GP spatial gradients (predict_grad), EI is maximised directly by L-BFGS (notebook 09)")"""),
     md(r"""
 Differentiating the closed form gives dEI = −Φ(z) dμ + φ(z) dσ; with the gradients of the posterior mean
 and standard deviation, the acquisition can be maximised by L-BFGS from several starts rather than
@@ -464,13 +504,13 @@ how fast did it get there, and when should it have stopped.
     code(r"""f = bm.forrester; xx = np.linspace(0, 1, 400)[:, None]; X = np.array([[0.0], [0.33], [0.66], [1.0]]); y = np.array([f(x) for x in X])
 fig, axes = plt.subplots(2, 3, figsize=(13, 6))
 for it, ax in enumerate(axes.ravel()):
-    m, mu, sd = bo.fit_model(X, y, rng=R(it)); p = m.predict(xx); mean, std = mu + sd * p["mean"], sd * p["std"]
+    m, mu, sd = bo.fit_model(X, y, noise=1e-6, fit_noise=False, rng=R(it)); p = m.predict(xx); mean, std = mu + sd * p["mean"], sd * p["std"]
     ei = acq.expected_improvement(p["mean"], p["std"], float((y.min() - mu) / sd)) * sd
     xn = xx[int(np.argmax(ei))]
-    ax.plot(xx, [f(x) for x in xx], "k:", lw=0.8); ax.plot(xx, mean, "C0"); ax.fill_between(xx[:, 0], mean - 2 * std, mean + 2 * std, color="C0", alpha=0.2); ax.scatter(X, y, color="k", s=20, zorder=3)
-    ax2 = ax.twinx(); ax2.plot(xx, ei, "C3", lw=0.8); ax2.set_yticks([]); ax.axvline(xn[0], color="C3", ls=":"); ax.set_title(f"iteration {it + 1}: next x = {xn[0]:.3f}, max EI = {ei.max():.3f}", fontsize=9)
+    ax.plot(xx, [f(x) for x in xx], "k:", lw=0.8); ax.plot(xx, mean, color=C["cobalt"]); ax.fill_between(xx[:, 0], mean - 2 * std, mean + 2 * std, color=C["sky"], alpha=0.4); ax.scatter(X, y, color="#222222", s=22, zorder=3)
+    ax2 = ax.twinx(); ax2.plot(xx, ei, color=C["crimson"], lw=1.0); ax2.set_yticks([]); ax.axvline(xn[0], color=C["crimson"], ls=":"); ax.set_title(f"iteration {it + 1}: next x = {xn[0]:.3f}, max EI = {ei.max():.3f}", fontsize=9)
     X = np.vstack([X, xn]); y = np.r_[y, f(xn)]
-plt.show()
+fig.tight_layout(); plt.show()
 print("best after 10 evaluations:", round(float(y.min()), 4), "at x =", round(float(X[int(np.argmin(y)), 0]), 4), "; true minimum -6.0207 at 0.757")"""),
     md(r"""
 Four points, then EI (red, right axis) picks the next: the region the model suspects is low, then
@@ -481,10 +521,10 @@ both the stopping signal and the recommendation.
 
 ## The library loop and its history
 """),
-    code(r"""r = bo.optimize(f, [(0, 1)], n_init=3, n_iter=12, rng=R(0))
+    code(r"""r = bo.optimize(f, [(0, 1)], n_init=4, n_iter=12, rng=R(1), noise=1e-8, fit_noise=False)
 fig, ax = plt.subplots(1, 2, figsize=(11, 3.4))
-ax[0].semilogy(np.arange(1, 13), bo.simple_regret(r["y"], bm.CATALOG["forrester"]["fmin"])[3:], "o-"); ax[0].set_xlabel("iteration"); ax[0].set_ylabel("simple regret (best so far - f*)")
-ax[1].semilogy(np.arange(1, 13), r["history"]["acq_value"], "s-", color="C3"); ax[1].set_xlabel("iteration"); ax[1].set_ylabel("max EI (original units)"); plt.show()
+ax[0].semilogy(np.arange(1, 13), bo.simple_regret(r["y"], bm.CATALOG["forrester"]["fmin"])[4:], "o-"); ax[0].set_xlabel("iteration"); ax[0].set_ylabel("simple regret (best so far - f*)")
+ax[1].semilogy(np.arange(1, 13), r["history"]["acq_value"], "s-", color=C["crimson"]); ax[1].set_xlabel("iteration"); ax[1].set_ylabel("max EI (original units)"); plt.show()
 print(f"best {r['best_y']:.5f} at x = {r['best_x'][0]:.4f}")"""),
     md(r"""
 Two curves summarise a run. Simple regret - the gap between the best value found and the true minimum -
@@ -497,10 +537,12 @@ run can stop.
 """),
     code(r"""rc = pd.read_csv(datasets.path("reactor_initial.csv"), comment="#")
 X0 = rc[["temperature", "time", "catalyst", "stirring"]].to_numpy(); y0 = -rc["yield"].to_numpy()           # minimise -yield
-f_reactor = lambda x: -models.reactor(x, R(int(abs(x[0] * 1000)) % 2**32))                                # noisy, seeded by the point for reproducibility
-r = bo.optimize(f_reactor, models.REACTOR_BOUNDS, X0=X0, y0=y0, n_iter=10, rng=R(1), noisy=True)
+noise_rng = R(99)
+f_reactor = lambda x: -models.reactor(x, noise_rng)                                                        # independent noisy measurement per experiment
+r = bo.optimize(f_reactor, models.REACTOR_BOUNDS, X0=X0, y0=y0, n_iter=10, rng=R(2), noisy=True)
 rec = bo.recommend(r)
-print(f"12 logged runs + 10 chosen: best observed yield {-r['best_y']:.1f}; recommended (lowest posterior mean) {dict(zip(['T', 't', 'cat', 'stir'], rec['x'].round(1)))} with predicted yield {-rec['mean']:.1f} +- {rec['std']:.1f}")
+rec_dict = {k: round(float(v), 1) for k, v in zip(["T", "t", "cat", "stir"], rec["x"])}
+print(f"12 logged runs + 10 chosen: best observed yield {-r['best_y']:.1f}; recommended (lowest posterior mean) {rec_dict} with predicted yield {-rec['mean']:.1f} +- {rec['std']:.1f}")
 print(f"true (noise-free) yield at the recommendation: {models.reactor(rec['x']):.1f}; at the best logged run: {models.reactor(X0[int(np.argmax(-y0))]):.1f}")"""),
     md(r"""
 The loop accepts existing data as its initial design - a logged Latin hypercube of twelve runs - and
@@ -510,8 +552,8 @@ with its standard deviation. Notebook 19 gives this problem forty runs and three
 
 ## Stopping
 """),
-    code(r"""r2 = bo.optimize(f, [(0, 1)], n_init=3, n_iter=30, rng=R(2), stop_tol=1e-4)
-print(f"with stop_tol = 1e-4 (max EI below 0.0001 in original units) the loop stopped after {len(r2['y']) - 3} iterations with best {r2['best_y']:.5f}")
+    code(r"""r2 = bo.optimize(f, [(0, 1)], n_init=4, n_iter=30, rng=R(1), noise=1e-8, fit_noise=False, stop_tol=1e-4)
+print(f"with stop_tol = 1e-4 (max EI below 0.0001 in original units) the loop stopped after {len(r2['y']) - 4} iterations with best {r2['best_y']:.5f}")
 print("acquisition values at the end:", np.round(r2["history"]["acq_value"][-4:], 6).tolist())"""),
     md(r"""
 A threshold on the maximum expected improvement is the natural stopping rule: it says the model expects
@@ -540,7 +582,7 @@ fmin = min(trap(x) for x in xx)"""),
 A broad, easy minimum and a narrow, deeper one: an acquisition that exploits will settle in the broad one;
 one that explores will eventually find the narrow one, if it looks there before the budget runs out.
 
-## Twenty runs each
+## Twelve seeds per policy
 """),
     code(r"""policies = {"PI (xi 0)": dict(kind="pi", xi=0.0), "EI": dict(kind="ei"), "EI (xi 0.1)": dict(kind="ei", xi=0.1), "LCB beta 1": dict(kind="lcb", beta=1.0), "LCB beta 3": dict(kind="lcb", beta=3.0), "random": None}
 runs = {}
@@ -565,7 +607,8 @@ remain, and on whether the surrogate can even see the feature being sought.
     code(r"""fig, ax = plt.subplots(1, 3, figsize=(13, 2.8))
 for a, nm in zip(ax, ("PI (xi 0)", "EI", "LCB beta 3")):
     kw = policies[nm]; r = bo.optimize(trap, [(0, 1)], n_init=3, n_iter=20, rng=R(7), **kw)
-    a.plot(xx, [trap(x) for x in xx], "k", lw=0.6); a.scatter(r["X"][3:], r["y"][3:], c=range(20), cmap="viridis", s=18, zorder=3); a.set_title(f"{nm}: best {r['best_y']:.3f}", fontsize=9)
+    a.plot(xx, [trap(x) for x in xx], "k", lw=0.7); a.scatter(r["X"][3:], r["y"][3:], c=range(20), cmap="josey2024", s=22, zorder=3); a.set_xlabel("x"); a.set_title(f"{nm}: best {r['best_y']:.3f}", fontsize=9)
+ax[0].set_ylabel("f(x)")
 plt.show()"""),
     md(r"""
 The same seed, three policies: PI clusters its twenty evaluations in one well; EI spreads a few across the
@@ -575,19 +618,19 @@ found. The pictures explain the regret curves.
 ## Exploration decays with the budget: a schedule
 """),
     code(r"""from engbayesopt import acquisition as acq
-print("Srinivas beta_t for d = 1, delta = 0.1:", [round(acq.ucb_beta(t, 1, 0.1), 2) for t in (1, 5, 20, 100)])
+print("Srinivas sqrt(beta_t) for d = 1, delta = 0.1:", [round(acq.ucb_sqrt_beta(t, 1, 0.1), 2) for t in (1, 5, 20, 100)])
 sched = []
 for k in range(12):
-    rng = R(200 + k); U = bo.initial_design(3, 1, rng); y = np.array([trap(u) for u in U]); U = U.copy()
+    rng = R(200 + k); U = bo.initial_design(3, 1, rng); y = np.array([trap(u) for u in U])
     for t in range(1, 21):
         m, mu, sd = bo.fit_model(U, y, rng=rng); res = bo.maximize_acquisition(m, 1, rng, "lcb", beta=3.0 * (1 - t / 20) + 0.5)     # explore first, exploit last
         U = np.vstack([U, res["x"]]); y = np.r_[y, trap(res["x"])]
     sched.append(y)
 print(f"LCB with a decaying-exploration schedule: mean final regret {np.mean([min(y) - fmin for y in sched]):.3f}, fraction finding the global minimum {np.mean([min(y) - fmin < 0.05 for y in sched]):.2f}")"""),
     md(r"""
-The theory behind UCB/LCB (Srinivas et al. 2010) gives β_t growing like log t, which guarantees
-sublinear *cumulative* regret - a different goal from finding the best point; in practice the values are
-far too exploratory and are scaled down. A schedule that explores early and exploits late sounds right
+The theory behind UCB/LCB (Srinivas et al. 2010) multiplies σ by √β_t growing like √(log t), which
+guarantees sublinear *cumulative* regret - a different goal from finding the best point; in practice the
+values are often too exploratory and are scaled down. A schedule that explores early and exploits late sounds right
 for a fixed budget, yet here it does no better than a constant β: LCB explores where the band is
 widest, and a well narrower than the GP's fitted lengthscale leaves no band to find - the surrogate has
 smoothed it away. EI's margin found it by a different route. The lesson is that the acquisition cannot
@@ -601,8 +644,9 @@ NOTEBOOKS["07_noisy_observations"] = [
 
 Laboratory measurements and stochastic simulations return the function plus noise, and three things
 change: the GP must estimate the noise, the incumbent must not be the luckiest draw, and the
-recommendation at the end is a posterior mean rather than an observation. This notebook shows each on
-the Branin function with added noise, and how replication and the noise level interact with the budget.
+recommendation at the end is a posterior mean rather than an observation. This notebook demonstrates the
+winner's curse on noisy Hartmann-3, compares noisy and naive rules on noisy Branin, and shows how
+replication and the noise level interact with the budget.
 """),
     setup_cell(["from engbayesopt import gp, kernels as kn, acquisition as acq, bayesopt as bo, benchmarks as bm, diagnostics as dg"]),
     md("## What noise does to the incumbent"),
@@ -610,9 +654,18 @@ the Branin function with added noise, and how replication and the noise level in
 g = R(0); f_noisy = bm.noisy(h3["f"], sd_h, g)
 U = bo.initial_design(40, 3, g); X = bm.from_unit(U, h3["bounds"]); y = np.array([f_noisy(x) for x in X]); ytrue = np.array([h3["f"](x) for x in X])
 m, mu, sd = bo.fit_model(U, y, rng=g)
-i_obs = int(np.argmin(y)); i_mean = int(np.argmin(m.predict(U)["mean"]))
+p_obs = mu + sd * m.predict(U)["mean"]
+i_obs = int(np.argmin(y)); i_mean = int(np.argmin(p_obs))
+fig, ax = plt.subplots(figsize=(6.4, 3.8))
+ax.scatter(ytrue, y, color=C["cerulean"], alpha=0.75, s=26, label="noisy observations")
+ax.scatter(ytrue, p_obs, color=C["cobalt"], s=24, marker="s", label="GP posterior mean")
+ax.scatter([ytrue[i_obs]], [y[i_obs]], color=C["crimson"], s=95, marker="v", zorder=5, label="lowest noisy observation")
+ax.scatter([ytrue[i_mean]], [p_obs[i_mean]], color=C["plum"], s=115, marker="*", zorder=5, label="lowest posterior mean")
+lo_, hi_ = min(ytrue.min(), y.min()) - 0.2, max(ytrue.max(), y.max()) + 0.2
+ax.plot([lo_, hi_], [lo_, hi_], "k:", lw=1.0, label="truth = prediction")
+ax.set_xlabel("true noise-free f(x)"); ax.set_ylabel("observed or predicted value"); ax.set_title("Winner's curse vs GP shrinkage on noisy Hartmann-3"); ax.legend(fontsize=8); plt.show()
 print(f"best observed value {y[i_obs]:.2f} at a point whose true value is {ytrue[i_obs]:.2f}: the lucky draw overstates it by {ytrue[i_obs] - y[i_obs]:.2f}")
-print(f"point of smallest posterior mean: predicted {mu + sd * m.predict(U)['mean'][i_mean]:.2f}, true {ytrue[i_mean]:.2f} - a better point than the best observation's")
+print(f"point of smallest posterior mean: predicted {p_obs[i_mean]:.2f}, true {ytrue[i_mean]:.2f} - a better point than the best observation's")
 print(f"fitted noise variance {sd**2 * m.noise:.3f} (true {sd_h**2:.3f})")
 b = bm.CATALOG["branin"]; sd_noise = 3.0                                   # the rest of the notebook uses Branin with noise sd 3"""),
     md(r"""
@@ -649,7 +702,12 @@ for sdn in (0.5, 2.0, 5.0):
     for budget in (20, 40):
         reg = [b["f"](bo.recommend(bo.optimize(bm.noisy(b["f"], sdn, R(700 + k)), b["bounds"], n_init=6, n_iter=budget - 6, rng=R(800 + k), noisy=True))["x"]) - b["fmin"] for k in range(5)]
         rows.append((sdn, budget, np.mean(reg), np.median(reg)))
-table(rows, ["noise sd", "evaluations", "mean true regret", "median"], "%.3f")"""),
+table(rows, ["noise sd", "evaluations", "mean true regret", "median"], "%.3f")
+fig, ax = plt.subplots(figsize=(6.4, 3.3))
+for bgt, col, mk in ((20, C["cobalt"], "o-"), (40, C["crimson"], "s-")):
+    sub = [r_ for r_ in rows if r_[1] == bgt]
+    ax.plot([r_[0] for r_ in sub], [r_[3] for r_ in sub], mk, color=col, lw=1.9, label=f"budget = {bgt} evaluations")
+ax.set_xlabel("observation noise SD"); ax.set_ylabel("median true regret (Branin)"); ax.set_title("More noise demands more evaluations"); ax.legend(); plt.show()"""),
     md(r"""
 Noise and budget trade off: with SD 0.5 twenty evaluations suffice; with SD 5 forty are needed to reach
 the same regret, because the GP needs more points to average out the noise before it can locate the
@@ -681,7 +739,7 @@ NOTEBOOKS["08_higher_dimensions_and_ard"] = [
 
 Bayesian optimisation works well in a handful of dimensions and degrades beyond ten or so: the GP needs
 more points to learn the shape, the acquisition is harder to maximise, and random search's share of the
-volume near the optimum shrinks only slowly. This notebook measures the degradation on Hartmann-6 and
+volume near the optimum shrinks exponentially fast. This notebook measures the degradation on Hartmann-6 and
 Ackley, shows how ARD rescues problems whose objective depends on a few of many inputs, and sets
 expectations for what a budget can buy.
 """),
@@ -709,12 +767,18 @@ median rather than one run is the honest comparison.
 bounds8 = [(0, 1)] * 8
 rows = []
 for nm, kern in (("isotropic Matern", kn.Matern(0.3, 1.0, 2.5)), ("ARD Matern", kn.Matern(np.full(8, 0.3), 1.0, 2.5))):
-    reg = [bo.optimize(f_embedded, bounds8, n_init=10, n_iter=40, rng=R(300 + k), kernel=kern)["best_y"] - bm.CATALOG["branin"]["fmin"] for k in range(3)]
+    reg = [bo.optimize(f_embedded, bounds8, n_init=10, n_iter=40, rng=R(300 + k), kernel=kern)["best_y"] - bm.CATALOG["branin"]["fmin"] for k in range(4)]
     rows.append((nm, np.median(reg), np.min(reg)))
 rows.append(("random (50 evaluations)", np.median([baselines.random_search(f_embedded, bounds8, 50, R(400 + k))["best_y"] - bm.CATALOG["branin"]["fmin"] for k in range(10)]), np.nan))
 table(rows, ["kernel", "median regret after 50 evaluations", "best of 4"], "%.3f")
 r = bo.optimize(f_embedded, bounds8, n_init=10, n_iter=40, rng=R(300), kernel=kn.Matern(np.full(8, 0.3), 1.0, 2.5))
-print("fitted ARD lengthscales:", np.round([r["model"].hyperparameters()[f"lengthscale_{j}"] for j in range(8)], 2).tolist())"""),
+ls_ard = [r["model"].hyperparameters()[f"lengthscale_{j}"] for j in range(8)]
+print("fitted ARD lengthscales:", np.round(ls_ard, 2).tolist())
+fig, ax = plt.subplots(figsize=(6.8, 3.0))
+cols = [C["crimson"] if l < 2.0 else C["sky"] for l in ls_ard]
+ax.bar([f"$x_{j+1}$" for j in range(8)], ls_ard, color=cols, edgecolor="#333333", lw=0.7)
+ax.axhline(2.0, ls="--", color=C["plum"], lw=1.0, label="active / inert threshold ($\\ell = 2$)")
+ax.set_ylabel("fitted lengthscale $\\ell_j$"); ax.set_title("ARD separates the two active inputs from the six inert ones"); ax.legend(fontsize=8); plt.show()"""),
     md(r"""
 With one lengthscale for all eight inputs the kernel cannot tell the two active dimensions from the six
 inert ones, and the GP wastes its flexibility; with ARD the fitted lengthscales of the inert inputs grow
@@ -740,7 +804,7 @@ dimension itself is not the enemy; it is the number of distinct features the sur
 for nm, dim in (("branin", 2), ("hartmann3", 3), ("hartmann6", 6)):
     bb = bm.CATALOG[nm]
     for n_eval in (10 * dim, 20 * dim):
-        reg = [bo.optimize(bb["f"], bb["bounds"], n_init=max(5, 2 * dim), n_iter=n_eval - max(5, 2 * dim), rng=R(k))["best_y"] - bb["fmin"] for k in range(2)]
+        reg = [bo.optimize(bb["f"], bb["bounds"], n_init=max(5, 2 * dim), n_iter=n_eval - max(5, 2 * dim), rng=R(k))["best_y"] - bb["fmin"] for k in range(3)]
         rows.append((nm, dim, n_eval, np.median(reg)))
 table(rows, ["function", "d", "evaluations", "median regret"], "%.4f")"""),
     md(r"""
@@ -769,9 +833,9 @@ finite-difference and analytic gradients, and measures what the inner optimisati
 m, mu, sd = bo.fit_model(U, y, rng=g); best_s = float((y.min() - mu) / sd)
 xx, yy = np.meshgrid(np.linspace(0, 1, 120), np.linspace(0, 1, 120)); grid = np.column_stack([xx.ravel(), yy.ravel()])
 p = m.predict(grid); ei = acq.expected_improvement(p["mean"], p["std"], best_s).reshape(xx.shape)
-fig, ax = plt.subplots(1, 2, figsize=(10, 4))
-ax[0].contourf(xx, yy, p["mean"].reshape(xx.shape), 20); ax[0].scatter(*U.T, color="w", s=15, edgecolor="k"); ax[0].set_title("posterior mean (10 points)")
-ax[1].contourf(xx, yy, np.log10(ei + 1e-12), 20); ax[1].scatter(*U.T, color="w", s=15, edgecolor="k"); ax[1].set_title("log10 EI: multimodal, flat, peaked"); plt.show()
+fig, ax = plt.subplots(1, 2, figsize=(10.5, 4))
+cf0 = ax[0].contourf(xx, yy, p["mean"].reshape(xx.shape), 20, cmap="josey2024"); fig.colorbar(cf0, ax=ax[0], pad=0.02); ax[0].scatter(*U.T, color="w", s=18, edgecolor="k"); ax[0].set_xlabel("$u_1$"); ax[0].set_ylabel("$u_2$"); ax[0].set_title("posterior mean (10 points)")
+cf1 = ax[1].contourf(xx, yy, np.log10(ei + 1e-12), 20, cmap="josey2024"); fig.colorbar(cf1, ax=ax[1], pad=0.02); ax[1].scatter(*U.T, color="w", s=18, edgecolor="k"); ax[1].set_xlabel("$u_1$"); ax[1].set_ylabel("$u_2$"); ax[1].set_title("log10 EI: multimodal, flat, peaked"); fig.tight_layout(); plt.show()
 print(f"fraction of the domain with EI above 1 % of its maximum: {np.mean(ei > 0.01 * ei.max()):.1%}; above 1e-6 of it: {np.mean(ei > 1e-6 * ei.max()):.1%} - the rest is numerically zero")"""),
     md(r"""
 EI has several peaks (one per promising region), is essentially zero over most of the square, and is
@@ -780,25 +844,23 @@ thousands of points; in six dimensions no grid is fine enough.
 
 ## Four inner optimisers
 """),
-    code(r"""def negei(u): 
+    code(r"""def negei(u):
     q = m.predict(u[None, :]); return -float(acq.expected_improvement(q["mean"], q["std"], best_s)[0])
 rng = R(1); rows = []
 import time
-t = time.time(); cand = rng.random((200, 2)); v = [negei(u) for u in cand]; rows.append(("200 random candidates", -min(v), time.time() - t))
-t = time.time(); cand = rng.random((5000, 2)); v = [negei(u) for u in cand]; rows.append(("5000 random candidates", -min(v), time.time() - t))
+t = time.time(); cand = rng.random((200, 2)); q_ = m.predict(cand); v = acq.expected_improvement(q_["mean"], q_["std"], best_s); rows.append(("200 random candidates (vectorised)", float(v.max()), time.time() - t))
+t = time.time(); cand = rng.random((5000, 2)); q_ = m.predict(cand); v = acq.expected_improvement(q_["mean"], q_["std"], best_s); rows.append(("5000 random candidates (vectorised)", float(v.max()), time.time() - t))
 t = time.time(); gridc = np.column_stack([xx.ravel(), yy.ravel()]); qg = m.predict(gridc); eg = acq.expected_improvement(qg["mean"], qg["std"], best_s); rows.append(("120 x 120 grid (14 400 points)", float(eg.max()), time.time() - t))
-t = time.time(); res = bo.maximize_acquisition(m, 2, rng, "ei", best_s, n_random=500, n_starts=5); rows.append(("500 candidates + 5 L-BFGS starts (FD gradients)", res["value"], time.time() - t))
-def negei_grad(u):
-    q = m.predict(u[None, :]); pg = m.predict_grad(u); return negei(u), -acq.ei_grad(q["mean"][0], q["std"][0], pg["dmean"], pg["dstd"], best_s)
-t = time.time(); cand = rng.random((500, 2)); order = np.argsort([negei(u) for u in cand])[:5]; best = min((optim.lbfgs(negei_grad, cand[i], [(0, 1)] * 2) for i in order), key=lambda r_: r_["fun"]); rows.append(("500 candidates + 5 L-BFGS starts (analytic EI gradient)", -best["fun"], time.time() - t))
+t = time.time(); cand_fd = rng.random((500, 2)); qf = m.predict(cand_fd); ef = acq.expected_improvement(qf["mean"], qf["std"], best_s); order_fd = np.argsort(-ef)[:5]; best_fd = min((optim.lbfgs(lambda u: (negei(u), optim.finite_difference_grad(negei, u, 1e-5)), cand_fd[i], [(0, 1)] * 2, max_iter=50) for i in order_fd), key=lambda r_: r_["fun"]); rows.append(("500 candidates + 5 L-BFGS starts (FD gradients)", -best_fd["fun"], time.time() - t))
+t = time.time(); res = bo.maximize_acquisition(m, 2, rng, "ei", best_s, n_random=500, n_starts=5); rows.append(("500 candidates + 5 L-BFGS starts (analytic GP + EI gradients)", res["value"], time.time() - t))
 table(rows, ["inner optimiser", "max EI found", "seconds"], "%.4f")"""),
     md(r"""
-Random candidates alone miss the peak unless there are thousands of them; a grid finds it in two
-dimensions at a cost that explodes with dimension (14 400 points here, 3 million in four); L-BFGS from the
-best few candidates finds the peak reliably and cheaply. The analytic EI gradient of notebook 04 saves
-little here only because the GP's own mean and std gradients are still taken by differences; with
-analytic GP gradients it would be the fastest. The library's default - a few hundred candidates, then
-L-BFGS from the best - is this strategy.
+Random candidates alone miss the sharp peak unless there are thousands of them; a grid finds it in two
+dimensions at a cost that explodes with dimension (14 400 points here, 207 million in four: 120⁴); L-BFGS
+from the best few candidates finds the peak reliably and cheaply. Because `gp.predict_grad` uses analytic
+kernel spatial gradients (`kernel.grad_x`), the analytic chain rule for EI is both exact and noticeably
+faster than finite differences. The library's default - a few hundred candidates, then L-BFGS with analytic
+gradients from the best starts - is this strategy.
 
 ## Does the inner optimiser matter for the outer loop?
 """),
@@ -816,10 +878,10 @@ table([(nm, np.median([run_variant(mode, k) for k in range(4)])) for nm, mode in
     md(r"""
 A crude inner optimiser costs real outer-loop performance: with fifty candidates the loop evaluates
 near, not at, the EI peak, and the final regret is worse by a factor of several. In two dimensions two
-thousand random candidates are dense enough to match L-BFGS; in six they are not (the first exercise of
-notebook 08 shows the gap), and the gradient refinement is what keeps the inner optimiser's cost flat as
-the dimension grows. The acquisition is cheap to evaluate; spending a second optimising it is nothing
-against an expensive experiment.
+thousand random candidates are dense enough to match L-BFGS; in higher dimensions random candidates
+spread thin, and gradient refinement is what keeps the inner optimiser accurate as dimension grows.
+The acquisition is cheap to evaluate; spending a fraction of a second optimising it is nothing against
+an expensive experiment.
 """),
 ]
 
@@ -834,7 +896,7 @@ Kriging believer (fantasised observations), and local penalisation, and measures
 """),
     setup_cell(["from engbayesopt import gp, kernels as kn, acquisition as acq, bayesopt as bo, benchmarks as bm, diagnostics as dg"]),
     md("## The problem: the argmax of EI is one point"),
-    code(r"""b = bm.CATALOG["branin"]; g = R(0); U = bo.initial_design(8, 2, g); y = np.array([b["f"](bm.from_unit(u, b["bounds"])) for u in U])
+    code(r"""b = bm.CATALOG["branin"]; g = R(1); U = bo.initial_design(10, 2, g); y = np.array([b["f"](bm.from_unit(u, b["bounds"])) for u in U])
 m, mu, sd = bo.fit_model(U, y, rng=g); best_s = float((y.min() - mu) / sd)
 cand = g.random((3000, 2)); q = m.predict(cand); ei = acq.expected_improvement(q["mean"], q["std"], best_s)
 peak = cand[int(np.argmax(ei))]; near = cand[np.argsort(np.linalg.norm(cand - peak, axis=1))[:4]]       # the peak and its three nearest candidates
@@ -842,8 +904,8 @@ print("the EI peak sampled four times (points within", round(float(np.linalg.nor
 print(f"q-EI of this batch {acq.q_ei_mc(m, near, best_s, R(1), n_mc=4000):.4f} vs EI of the single best {ei.max():.4f}: four near-copies add little")
 top4 = cand[np.argsort(-ei)[:4]]"""),
     md(r"""
-Four points at the same EI peak have a joint expected improvement no larger than one of them: the
-second, third and fourth would each be evaluated where the first already tells the model everything. A
+Four points at the same EI peak have a joint expected improvement barely larger than one of them: the
+second, third and fourth would each be evaluated where the first already tells the model almost everything. A
 batch must be chosen for its joint value, which requires either the joint distribution (q-EI) or a
 heuristic that spreads the points.
 
@@ -855,7 +917,7 @@ heuristic that spreads the points.
         vals = [acq.q_ei_mc(m, np.vstack(chosen + [c]), best_s, R(5), n_mc) for c in cand]
         chosen.append(cand[int(np.argmax(vals))])
     return np.array(chosen)
-def batch_believer(m, best_s, rng, U, ys, q=4):
+def batch_believer(rng, U, ys, q=4):
     Uf, yf, chosen = U.copy(), ys.copy(), []
     for _ in range(q):
         mf, muf, sdf = bo.fit_model(Uf, yf, rng=rng, n_starts=2); res = bo.maximize_acquisition(mf, 2, rng, "ei", float((yf.min() - muf) / sdf), n_random=300, n_starts=3)
@@ -866,17 +928,21 @@ def batch_penalised(m, best_s, rng, q=4):
     for _ in range(q):
         res = bo.maximize_acquisition(m, 2, rng, "ei", best_s, n_random=300, n_starts=3, pending=np.array(chosen) if chosen else None); chosen.append(res["x"])
     return np.array(chosen)
-fig, ax = plt.subplots(1, 3, figsize=(13, 4))
-for a, (nm, fn) in zip(ax, (("greedy q-EI", lambda: batch_qei(m, best_s, R(2))), ("Kriging believer", lambda: batch_believer(m, best_s, R(3), U, y)), ("local penalisation", lambda: batch_penalised(m, best_s, R(4))))):
-    B = fn(); xx, yy = np.meshgrid(np.linspace(0, 1, 100), np.linspace(0, 1, 100)); grid = np.column_stack([xx.ravel(), yy.ravel()]); qq = m.predict(grid)
-    a.contourf(xx, yy, np.log10(acq.expected_improvement(qq["mean"], qq["std"], best_s) + 1e-12).reshape(xx.shape), 20); a.scatter(*U.T, color="w", s=12, edgecolor="k"); a.scatter(*B.T, color="C3", s=50, zorder=3); a.set_title(f"{nm}: q-EI {acq.q_ei_mc(m, B, best_s, R(9)):.3f}", fontsize=9)
+fig, ax = plt.subplots(1, 3, figsize=(13.2, 4.0))
+xx, yy = np.meshgrid(np.linspace(0, 1, 100), np.linspace(0, 1, 100)); grid = np.column_stack([xx.ravel(), yy.ravel()]); qq = m.predict(grid)
+log_ei = np.log10(acq.expected_improvement(qq["mean"], qq["std"], best_s) + 1e-12).reshape(xx.shape)
+for a, (nm, fn) in zip(ax, (("greedy q-EI", lambda: batch_qei(m, best_s, R(2))), ("Kriging believer", lambda: batch_believer(R(3), U, y)), ("local penalisation", lambda: batch_penalised(m, best_s, R(4))))):
+    B = fn()
+    cf = a.contourf(xx, yy, log_ei, 20, cmap="josey2024"); a.scatter(*U.T, color="w", s=16, edgecolor="k"); a.scatter(*B.T, color=C["carmine"], edgecolor="w", s=58, zorder=3); a.set_xlabel("$u_1$"); a.set_title(f"{nm}: q-EI {acq.q_ei_mc(m, B, best_s, R(9)):.3f}", fontsize=9)
+ax[0].set_ylabel("$u_2$")
+fig.colorbar(cf, ax=ax.ravel().tolist(), pad=0.015, label="$\\log_{10}\\,\\mathrm{EI}$")
 plt.show()"""),
     md(r"""
 All three spread the batch across the EI peaks. Greedy q-EI chooses points by their joint Monte Carlo
 value and is the most principled and the most expensive. Kriging believer pretends the posterior mean at
 each chosen point was observed, refits, and picks the next - cheap, and it naturally avoids re-sampling.
-Local penalisation multiplies EI by a factor that vanishes within a radius of each pending point, the
-radius set by a Lipschitz estimate - the cheapest, and the library's default.
+Local penalisation multiplies EI by a smooth normal-CDF exclusion factor $\Phi((\|x - x_j\| - r_j)/s_j)$
+around each pending point with radius set by a Lipschitz estimate - the cheapest, and the library's default.
 
 ## The price of parallelism
 """),
@@ -897,12 +963,12 @@ runs can proceed in parallel, the batch wins outright.
 """),
     code(r"""rng = R(7); U2 = bo.initial_design(8, 2, rng); y2 = np.array([b["f"](bm.from_unit(u, b["bounds"])) for u in U2]); pending = []
 import heapq
-queue = []                                                   # (finish time, point)
-t_now = 0.0; workers = 3; log = []
-for step in range(30):
+queue = []                                                   # (finish time, uid, point)
+t_now = 0.0; workers = 3; log = []; uid = 0
+for _ in range(30):
     while len(queue) < workers:                              # keep the workers busy: propose with the pending points penalised
         mm, mu2, sd2 = bo.fit_model(U2, y2, rng=rng, n_starts=2); res = bo.maximize_acquisition(mm, 2, rng, "ei", float((y2.min() - mu2) / sd2), n_random=300, n_starts=3, pending=np.array(pending) if pending else None)
-        duration = rng.uniform(0.5, 2.0); heapq.heappush(queue, (t_now + duration, step, res["x"])); pending.append(res["x"])
+        duration = rng.uniform(0.5, 2.0); uid += 1; heapq.heappush(queue, (t_now + duration, uid, res["x"])); pending.append(res["x"])
     t_fin, _, u = heapq.heappop(queue); t_now = t_fin; pending = [p for p in pending if not np.allclose(p, u)]
     U2 = np.vstack([U2, u]); y2 = np.r_[y2, b["f"](bm.from_unit(u, b["bounds"]))]; log.append((t_now, y2.min() - b["fmin"]))
 print(f"asynchronous loop with 3 workers of random duration: 30 evaluations completed by time {t_now:.1f} (sequential would take about {30 * 1.25:.0f}); final regret {log[-1][1]:.4f}")"""),
@@ -926,7 +992,7 @@ that the point is feasible. This notebook builds constrained BO and applies it t
     md("## A constrained benchmark"),
     code(r"""b = bm.CATALOG["branin"]; con = lambda x: x[0] ** 2 + x[1] ** 2 - 50.0          # feasible inside the circle of radius sqrt(50)
 xx, yy = np.meshgrid(np.linspace(-5, 10, 150), np.linspace(0, 15, 150)); Z = np.array([[b["f"]([a, c]) for a in xx[0]] for c in yy[:, 0]])
-fig, ax = plt.subplots(figsize=(5.5, 4.5)); ax.contour(xx, yy, Z, 25, colors="0.6", linewidths=0.5); ax.contour(xx, yy, xx**2 + yy**2 - 50, [0], colors="C3"); ax.set_title("Branin with x1^2 + x2^2 <= 50: two of the three minima are infeasible"); plt.show()
+fig, ax = plt.subplots(figsize=(5.5, 4.5)); ax.contour(xx, yy, Z, 25, colors="0.6", linewidths=0.5); ax.contour(xx, yy, xx**2 + yy**2 - 50, [0], colors=C["crimson"]); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$"); ax.set_title("Branin with $x_1^2 + x_2^2 \\leq 50$: two of the three minima are infeasible"); plt.show()
 print("the global minimum at (pi, 2.275) is feasible; the minima at (-pi, 12.3) and (9.4, 2.5) are not")"""),
     md(r"""
 Of Branin's three equal minima, only one lies inside the circle. An unconstrained optimiser that lands
@@ -936,8 +1002,8 @@ same evaluations that teach it the objective.
 ## Expected feasible improvement
 """),
     code(r"""r = cn.optimize_constrained(b["f"], [con], b["bounds"], n_init=6, n_iter=24, rng=R(0))
-fig, ax = plt.subplots(figsize=(5.5, 4.5)); ax.contour(xx, yy, Z, 25, colors="0.6", linewidths=0.5); ax.contour(xx, yy, xx**2 + yy**2 - 50, [0], colors="C3")
-ax.scatter(*r["X"][r["feasible"]].T, color="C0", s=25, label="feasible"); ax.scatter(*r["X"][~r["feasible"]].T, color="k", marker="x", s=25, label="infeasible"); ax.plot(*r["best_x"], "C1*", ms=14); ax.legend(fontsize=8); plt.show()
+fig, ax = plt.subplots(figsize=(5.5, 4.5)); ax.contour(xx, yy, Z, 25, colors="0.6", linewidths=0.5); ax.contour(xx, yy, xx**2 + yy**2 - 50, [0], colors=C["crimson"])
+ax.scatter(*r["X"][r["feasible"]].T, color=C["cobalt"], s=28, label="feasible"); ax.scatter(*r["X"][~r["feasible"]].T, color="#333333", marker="x", s=28, label="infeasible"); ax.plot(*r["best_x"], "*", color=C["crimson"], ms=13, label="best feasible"); ax.set_xlabel("$x_1$"); ax.set_ylabel("$x_2$"); ax.legend(fontsize=8); plt.show()
 print(f"best feasible {r['best_y']:.4f} at {r['best_x'].round(3)} (optimum 0.3979 at (3.14, 2.27)); infeasible evaluations: {int((~r['feasible']).sum())} of {len(r['y'])}")"""),
     md(r"""
 The product EI(x) · P(c(x) ≤ 0) sends evaluations to where improvement is likely *and* feasibility is
@@ -947,7 +1013,7 @@ failure - without a few of them the boundary cannot be located.
 
 ## When nothing is feasible yet
 """),
-    code(r"""print("the incumbent rule when no feasible point exists: use the least-infeasible observation's objective (so that EI is defined) and let the probability of feasibility drive the search towards the feasible region")
+    code(r"""print("when no feasible point exists yet, Gardner et al. (2014) drop EI and maximise pure probability of feasibility P(c(x) <= 0) until the first feasible point is found")
 rows = []
 for k in range(4):
     rr = cn.optimize_constrained(b["f"], [lambda x: (x[0] - 3.0) ** 2 + (x[1] - 2.5) ** 2 - 4.0], b["bounds"], n_init=6, n_iter=16, rng=R(10 + k))        # feasible only inside a circle of radius 2 (about 6 % of the box)
@@ -961,19 +1027,22 @@ iterations. Recording the constraint's *value* rather than only pass/fail is wha
 ## The materials synthesis data
 """),
     code(r"""mi = pd.read_csv(datasets.path("materials_initial.csv"), comment="#"); X0 = mi[["x1", "x2", "x3", "x4"]].to_numpy()
+y0 = -mi["yield"].to_numpy(); C0 = np.array([[models.materials_feasible(x)] for x in X0])
 print(f"15 initial syntheses: {int(mi.feasible.sum())} phase-pure, best feasible yield {mi[mi.feasible == 1]['yield'].max():.3f}")
 seedbox = [0]
 def f_mat(x): seedbox[0] += 1; return -models.materials_yield(x, R(seedbox[0]))
 def c_mat(x): return models.materials_feasible(x)
-r = cn.optimize_constrained(f_mat, [c_mat], models.MATERIALS_BOUNDS, n_init=15, n_iter=25, rng=R(1))
-print(f"after 25 more syntheses: best feasible yield {-r['best_y']:.3f} at {r['best_x'].round(2)}; infeasible attempts {int((~r['feasible']).sum())}")
+r = cn.optimize_constrained(f_mat, [c_mat], models.MATERIALS_BOUNDS, X0=X0, y0=y0, C0=C0, n_iter=25, rng=R(1))
+print(f"after 25 more syntheses (starting from the 15 logged runs): best noisy feasible yield {-r['best_y']:.3f} (true {models.materials_yield(r['best_x']):.3f}) at {r['best_x'].round(2)}; infeasible attempts {int((~r['feasible']).sum())} of {len(r['y'])}")
 xg = np.array([[a, b_, c_, 1.0] for a in np.linspace(0, 1, 21) for b_ in np.linspace(0, 1, 21) for c_ in np.linspace(0, 1, 21)]); feas = np.array([c_mat(x) <= 0 for x in xg]); vals = np.array([models.materials_yield(x) for x in xg])
-print(f"true constrained optimum (grid, noise-free): yield {vals[feas].max():.3f} at {xg[feas][int(np.argmax(vals[feas]))].round(2)}")"""),
+xopt = xg[feas][int(np.argmax(vals[feas]))]
+print(f"true constrained optimum (grid, noise-free): yield {vals[feas].max():.3f} at {xopt.round(2)} (constraint value {c_mat(xopt):.3f} < 0, interior)")"""),
     md(r"""
 The materials problem has a feasibility boundary (decomposition at high temperature and long time) that
-cuts through the high-yield region, so the constrained optimum sits on the boundary. The loop finds it
-with a handful of infeasible attempts - each one a decomposed sample, which is the real cost the
-constraint model exists to minimise.
+excludes the hot corner of the design space, while the true constrained optimum sits safely in the interior
+(c ≈ −0.33). Warm-starting from the 15 logged syntheses in `materials_initial.csv`, the loop finds the high-yield
+phase-pure region with only a handful of new decomposed samples. Notice also the familiar winner's curse from
+notebook 07: the single best noisy observation slightly exceeds the noise-free truth at that point.
 """),
 ]
 
@@ -1004,8 +1073,8 @@ objective of a multi-objective optimiser.
     code(r"""f2 = lambda x: mo.zdt1(x)[:2]; bounds = [(0, 1)] * 2
 r = mo.ehvi_loop(f2, bounds, 2, n_init=6, n_iter=14, rng=R(2), n_cand=150)
 front = mo.zdt1_front()
-fig, ax = plt.subplots(1, 2, figsize=(10, 4)); ax[0].plot(*front.T, "k:", label="true front"); ax[0].scatter(*r["Y"][:6].T, color="0.6", label="initial"); ax[0].scatter(*r["Y"][6:].T, c=range(14), cmap="viridis", label="EHVI choices"); ax[0].scatter(*r["Y"][r["pareto"]].T, facecolors="none", edgecolors="C3", s=80); ax[0].legend(fontsize=8); ax[0].set_xlabel("f1"); ax[0].set_ylabel("f2")
-ax[1].plot(r["hv_history"]); ax[1].set_xlabel("iteration"); ax[1].set_ylabel("hypervolume"); plt.show()
+fig, ax = plt.subplots(1, 2, figsize=(10.5, 4)); ax[0].plot(*front.T, "k:", label="true front"); ax[0].scatter(*r["Y"][:6].T, color="0.6", label="initial"); sc = ax[0].scatter(*r["Y"][6:].T, c=range(1, 15), cmap="josey2024", label="EHVI choices"); ax[0].scatter(*r["Y"][r["pareto"]].T, facecolors="none", edgecolors=C["carmine"], s=85, label="Pareto set"); fig.colorbar(sc, ax=ax[0], pad=0.02, label="iteration"); ax[0].legend(fontsize=8); ax[0].set_xlabel("$f_1$"); ax[0].set_ylabel("$f_2$")
+ax[1].plot(r["hv_history"], color=C["cobalt"]); ax[1].set_xlabel("iteration"); ax[1].set_ylabel("hypervolume"); fig.tight_layout(); plt.show()
 print(f"hypervolume {r['hv_history'][0]:.3f} -> {r['hv_history'][-1]:.3f}; reference {r['ref'].round(2)}; ideal (true front) {mo.hypervolume_2d(front, r['ref']):.3f}")"""),
     md(r"""
 With a GP per objective, the expected hypervolume improvement of a candidate is estimated by sampling
@@ -1017,7 +1086,7 @@ this implementation to a few hundred candidates.
 ## ParEGO: scalarise at random, then do ordinary BO
 """),
     code(r"""rp = mo.parego(mo.zdt1, [(0, 1)] * 3, 2, n_init=6, n_iter=30, rng=R(3))
-fig, ax = plt.subplots(1, 2, figsize=(10, 4)); ax[0].plot(*front.T, "k:"); ax[0].scatter(*rp["Y"].T, color="0.6", s=12); ax[0].scatter(*rp["Y"][rp["pareto"]].T, color="C3", s=25); ax[0].set_title("ParEGO on ZDT1 (3 inputs): 36 evaluations"); ax[1].plot(rp["hv_history"]); ax[1].set_ylabel("hypervolume"); plt.show()
+fig, ax = plt.subplots(1, 2, figsize=(10, 4)); ax[0].plot(*front.T, "k:", label="true front"); ax[0].scatter(*rp["Y"].T, color="0.6", s=14, label="all runs"); ax[0].scatter(*rp["Y"][rp["pareto"]].T, color=C["crimson"], s=32, label="Pareto set"); ax[0].set_xlabel("$f_1$"); ax[0].set_ylabel("$f_2$"); ax[0].legend(fontsize=8); ax[0].set_title("ParEGO on ZDT1 (3 inputs): 36 evaluations"); ax[1].plot(rp["hv_history"], color=C["cobalt"]); ax[1].set_xlabel("iteration"); ax[1].set_ylabel("hypervolume"); fig.tight_layout(); plt.show()
 print(f"{rp['pareto'].sum()} Pareto points; hypervolume {rp['hv_history'][-1]:.3f} of the ideal {mo.hypervolume_2d(front, rp['ref']):.3f}")"""),
     md(r"""
 ParEGO draws a random weight vector each iteration, collapses the objectives to one scalar with the
@@ -1056,7 +1125,7 @@ budget across both sources with a cost-aware acquisition.
     setup_cell(["from engbayesopt import gp, kernels as kn, multifidelity as mf, benchmarks as bm, bayesopt as bo"]),
     md("## Forrester's two fidelities"),
     code(r"""xx = np.linspace(0, 1, 300)
-fig, ax = plt.subplots(figsize=(7, 3.4)); ax.plot(xx, [bm.forrester(x) for x in xx], "k", label="high fidelity (cost 10)"); ax.plot(xx, [bm.forrester_low(x) for x in xx], "C1", label="low fidelity (cost 1)"); ax.legend(); plt.show()
+fig, ax = plt.subplots(figsize=(7, 3.4)); ax.plot(xx, [bm.forrester(x) for x in xx], color="#222222", label="high fidelity (cost 10)"); ax.plot(xx, [bm.forrester_low(x) for x in xx], color=C["crimson"], label="low fidelity (cost 1)"); ax.set_xlabel("x"); ax.set_ylabel("f(x)"); ax.legend(); plt.show()
 print("f_low = 0.5 f_high + 10 (x - 0.5) - 5: correlated but biased, with a trend; the low fidelity's minimum is in the wrong place")"""),
     md(r"""
 The cheap source has the right shape but a different scale and a linear bias: its own minimum is
@@ -1066,13 +1135,15 @@ most of the information about where the expensive minimum lies.
 ## The autoregressive model
 """),
     code(r"""Xl = np.linspace(0, 1, 11)[:, None]; Xh = np.array([[0.1], [0.4], [0.7], [0.9]])
-m = mf.TwoFidelityGP().fit(Xl, [bm.forrester_low(x) for x in Xl], Xh, [bm.forrester(x) for x in Xh], R(0))
-single = gp.GP(kn.Matern(0.3, 1.0, 2.5), noise=1e-6).fit(Xh, [bm.forrester(x) for x in Xh], rng=R(1))
-ph, ps = m.predict(xx[:, None], "high"), single.predict(xx[:, None])
-fig, ax = plt.subplots(1, 2, figsize=(11, 3.6))
+yh = np.array([bm.forrester(x) for x in Xh])
+m = mf.TwoFidelityGP().fit(Xl, [bm.forrester_low(x) for x in Xl], Xh, yh, R(0))
+single_m, mu_s, sd_s = bo.fit_model(Xh, yh, noise=1e-6, fit_noise=False, rng=R(1))
+ph = m.predict(xx[:, None], "high")
+ps_raw = single_m.predict(xx[:, None]); ps = {"mean": mu_s + sd_s * ps_raw["mean"], "std": sd_s * ps_raw["std"]}
+fig, ax = plt.subplots(1, 2, figsize=(11, 3.6), sharey=True)
 for a, (nm, p) in zip(ax, (("GP on 4 high-fidelity points only", ps), ("two-fidelity GP: 11 low + 4 high", ph))):
-    a.plot(xx, [bm.forrester(x) for x in xx], "k:", lw=0.8); a.plot(xx, p["mean"], "C0"); a.fill_between(xx, p["mean"] - 2 * p["std"], p["mean"] + 2 * p["std"], color="C0", alpha=0.2); a.scatter(Xh, [bm.forrester(x) for x in Xh], color="k", zorder=3); a.set_title(nm, fontsize=9); a.set_ylim(-10, 18)
-plt.show()
+    a.plot(xx, [bm.forrester(x) for x in xx], "k:", lw=0.9); a.plot(xx, p["mean"], color=C["cobalt"]); a.fill_between(xx, p["mean"] - 2 * p["std"], p["mean"] + 2 * p["std"], color=C["sky"], alpha=0.45); a.scatter(Xh, yh, color=C["crimson"], zorder=3); a.set_xlabel("x"); a.set_title(nm, fontsize=9.5); a.set_ylim(-10, 18)
+ax[0].set_ylabel("f(x)"); fig.tight_layout(); plt.show()
 truth = np.array([bm.forrester(x) for x in xx])
 print(f"fitted rho = {m.rho:.3f} (true 2); RMSE of the high-fidelity prediction: single GP {np.sqrt(np.mean((ps['mean'] - truth) ** 2)):.2f}, two-fidelity {np.sqrt(np.mean((ph['mean'] - truth) ** 2)):.2f}")"""),
     md(r"""
@@ -1098,19 +1169,20 @@ optimum, where the discrepancy dominates the remaining uncertainty, the expensiv
 """),
     code(r"""r = mf.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0, 1)], costs=(1.0, 10.0), budget=70, n_init=(8, 3), rng=R(2))
 seq = "".join("L" if h["fidelity"] == "low" else "H" for h in r["history"])
-print(f"sequence of fidelities after the initial 8 low + 3 high: {seq} (the last H is the confirmation run at the predicted optimum); total cost {r['spent']:.0f}; best high-fidelity value {r['best_y']:.4f} (minimum -6.0207)")
-rs = bo.optimize(bm.forrester, [(0, 1)], n_init=3, n_iter=5, rng=R(3))
-print(f"single-fidelity BO with the same cost (8 high-fidelity evaluations): best {rs['best_y']:.4f}")
+print(f"sequence of fidelities after the initial 8 low + 3 high: {seq} (the last H is the reserved confirmation run); total cost {r['spent']:.0f} <= 70; best high-fidelity value {r['best_y']:.4f} (minimum -6.0207)")
+rs = bo.optimize(bm.forrester, [(0, 1)], n_init=3, n_iter=4, rng=R(3))
+print(f"single-fidelity BO with the same budget (7 high-fidelity evaluations, cost 70): best {rs['best_y']:.4f}")
 rows = []
 for k in range(6):
-    rr = mf.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0, 1)], (1.0, 10.0), 70, (8, 3), R(10 + k)); r1 = bo.optimize(bm.forrester, [(0, 1)], n_init=3, n_iter=5, rng=R(20 + k)); rows.append((rr["best_y"] - bm.CATALOG["forrester"]["fmin"], r1["best_y"] - bm.CATALOG["forrester"]["fmin"]))
-rows = np.array(rows); print(f"over 6 seeds, median regret: two-fidelity {np.median(rows[:, 0]):.4f}, single-fidelity {np.median(rows[:, 1]):.4f}")"""),
+    rr = mf.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0, 1)], (1.0, 10.0), 70, (8, 3), R(10 + k)); r1 = bo.optimize(bm.forrester, [(0, 1)], n_init=3, n_iter=4, rng=R(20 + k)); rows.append((rr["best_y"] - bm.CATALOG["forrester"]["fmin"], r1["best_y"] - bm.CATALOG["forrester"]["fmin"]))
+rows = np.array(rows); print(f"over 6 seeds (matched budget 70), median regret: two-fidelity {np.median(rows[:, 0]):.4f}, single-fidelity {np.median(rows[:, 1]):.4f}")"""),
     md(r"""
-With a budget of about 80 cost units (the loop spends 70 and then confirms the predicted optimum with
-one expensive run) the two-fidelity loop runs cheap evaluations first, expensive ones once the cheap
-source has located the well, and reaches the minimum; single-fidelity BO with the same budget affords
-eight expensive evaluations and stops short. The gain depends on the correlation between the sources: when the cheap
-source is uninformative, ρ is fitted near zero and the loop reverts to spending on the expensive one.
+Under a strict budget of 70 cost units (initial 8 low + 3 high = 38, plus sequential choices and one
+reserved high-fidelity confirmation), the two-fidelity loop uses cheap evaluations to map the shape and
+high-fidelity ones to pin down the minimum; single-fidelity BO with the same budget affords only seven
+expensive evaluations and stops further from the minimum. The gain depends on genuine correlation between
+the sources: if the cheap source is pure noise and high-fidelity points are scarce, the marginal-likelihood
+fit for ρ can be misled unless source correlation is checked explicitly (Exercise 1).
 """),
 ]
 
@@ -1138,7 +1210,7 @@ times narrower at one end of the range than the other - the input must be transf
 """),
     code(r"""lt = cn.LogTransform(1e-4, 1e-1)
 def decode(u):                                      # unit cube -> (learning rate, batch size, dropout)
-    return [lt.from_unit(u[0]), int(2 ** round(4 + 5 * u[1])), 0.9 * u[2]]
+    return [float(lt.from_unit(u[0])), int(2 ** round(4 + 5 * u[1])), float(0.9 * u[2])]
 seedbox = [0]
 def f_hyper(u): seedbox[0] += 1; return models.hyperparameter_loss(decode(u), R(seedbox[0]))
 r = bo.optimize(f_hyper, [(0, 1)] * 3, n_init=8, n_iter=24, rng=R(0), noisy=True)
@@ -1157,10 +1229,10 @@ def f_cat(u):                                       # continuous temperature in 
     c = cats[int(np.argmax(u[1:6]))]; T = u[0]
     return (T - 0.6) ** 2 * 3 + cat_eff[c] + 0.5 * (T - 0.3) ** 2 * (c == "Ni")
 g = R(1); U = g.random((15, 6)); y = np.array([f_cat(u) for u in U])
-m, mu, sd = bo.fit_model(U, y, kernel=kn.Matern(np.full(6, 0.5), 1.0, 2.5), rng=g)
 r = bo.optimize(f_cat, [(0, 1)] * 6, X0=U, y0=y, n_iter=25, rng=g, kernel=kn.Matern(np.full(6, 0.5), 1.0, 2.5))
 print(f"best: catalyst {cats[int(np.argmax(r['best_x'][1:6]))]}, T = {r['best_x'][0]:.2f}, value {r['best_y']:.3f} (optimum: Pt at T = 0.6, value -0.3)")
-print("catalysts tried in the 25 sequential evaluations:", dict(zip(*np.unique([cats[int(np.argmax(u[1:6]))] for u in r['X'][15:]], return_counts=True))))"""),
+vals_c, cnts_c = np.unique([cats[int(np.argmax(u[1:6]))] for u in r["X"][15:]], return_counts=True)
+print("catalysts tried in the 25 sequential evaluations:", {str(k): int(v) for k, v in zip(vals_c, cnts_c)})"""),
     md(r"""
 A categorical input with five levels becomes five continuous coordinates in the unit cube, and the
 decoder takes the largest; the GP with ARD learns a lengthscale per level, which lets it treat
@@ -1183,8 +1255,8 @@ represents it naturally, and its between-tree spread stands in for the posterior
 GP wins here: the discontinuity is one feature among smooth ones, and the GP's calibrated uncertainty
 guides the search better than the forest's crude spread. The forest earns its place (as in SMAC) when
 the space is dominated by discrete and conditional structure - many categorical inputs, parameters that
-exist only for some choices - where a kernel on a one-hot cube becomes meaningless; the third exercise
-builds such a case.
+exist only for some choices - where a kernel on a one-hot cube becomes meaningless; Exercise 3 builds
+your own bagged regression forest on this conditional function.
 """),
 ]
 
@@ -1201,21 +1273,31 @@ the remedy, so that a failing run in practice can be recognised rather than blam
     md("## 1. The wrong kernel for a rough function"),
     code(r"""def rough(x):
     x = np.asarray(x, float).ravel()[0]; return abs(x - 0.6) * 4 + 0.5 * np.sin(25 * x) - 1
-xx = np.linspace(0, 1, 500); fmin = min(rough(x) for x in xx)
+xx = np.linspace(0, 1, 50000); fmin = min(rough(x) for x in xx)
 rows = []
 for nm, k in (("RBF, lengthscale fitted", kn.RBF(0.3)), ("Matern 5/2", kn.Matern(0.3, 1.0, 2.5)), ("Matern 1/2", kn.Matern(0.3, 1.0, 0.5))):
-    reg = [bo.optimize(rough, [(0, 1)], 4, 20, R(s), kernel=k.copy())["best_y"] - fmin for s in range(4)]
+    reg = [max(0.0, bo.optimize(rough, [(0, 1)], 4, 20, R(s), kernel=k.copy())["best_y"] - fmin) for s in range(4)]
     rows.append((nm, np.median(reg), np.max(reg)))
 table(rows, ["kernel", "median regret (24 evals)", "worst"], "%.3f")
-m = bo.fit_model(np.linspace(0, 1, 12)[:, None], np.array([rough(x) for x in np.linspace(0, 1, 12)]), kernel=kn.RBF(0.3), rng=R(0))[0]
-print("RBF fitted to 12 points of the rough function: lengthscale", round(m.hyperparameters()["lengthscale"], 3), "noise", round(m.hyperparameters()["noise"], 3), "- the kernel explains the roughness as noise")"""),
+X12 = np.linspace(0, 1, 12)[:, None]; y12 = np.array([rough(x) for x in X12])
+m_rbf, mu_r, sd_r = bo.fit_model(X12, y12, kernel=kn.RBF(0.3), rng=R(0))
+m_mat, mu_m, sd_m = bo.fit_model(X12, y12, kernel=kn.Matern(0.3, 1.0, 0.5), rng=R(0))
+xp = np.linspace(0, 1, 400)[:, None]
+fig, ax = plt.subplots(1, 2, figsize=(10.5, 3.4), sharey=True)
+for a, (nm, mdl, mu_, sd_) in zip(ax, (("RBF (explains roughness as noise)", m_rbf, mu_r, sd_r), ("Matérn 1/2 (tracks the rough curve)", m_mat, mu_m, sd_m))):
+    pr = mdl.predict(xp); mn, st = mu_ + sd_ * pr["mean"], sd_ * pr["std"]
+    a.plot(xp, [rough(x) for x in xp], "k:", lw=0.9, label="true rough f"); a.plot(xp, mn, color=C["cobalt"], label="GP mean")
+    a.fill_between(xp[:, 0], mn - 2 * st, mn + 2 * st, color=C["sky"], alpha=0.4); a.scatter(X12, y12, color=C["crimson"], s=24, zorder=3)
+    a.set_xlabel("x"); a.set_title(f"{nm}\nl={mdl.hyperparameters()['lengthscale']:.2f}, noise={mdl.hyperparameters()['noise']:.3f}", fontsize=9)
+ax[0].set_ylabel("f(x)"); ax[0].legend(fontsize=8); fig.tight_layout(); plt.show()
+print("RBF fitted to 12 points of the rough function: lengthscale", round(m_rbf.hyperparameters()["lengthscale"], 3), "noise", round(m_rbf.hyperparameters()["noise"], 3), "- the kernel explains the roughness as noise")"""),
     md(r"""
 A function with a kink and fast oscillation is not smooth. The RBF kernel's response is to call the
-roughness noise: fitted to twelve points of a deterministic function it reports a noise variance of 0.3,
+roughness noise: fitted to twelve points of a deterministic function it inflates the noise variance,
 which widens the band everywhere and blunts EI. In one dimension the loop finds the minimum anyway -
-twenty-four evaluations nearly cover the interval, and the over-rough Matérn 1/2 does worst because it
-over-explores - so the symptom is in the fitted noise, not the regret. In more dimensions the mismatch
-costs evaluations (the first exercise); the remedy is a kernel whose smoothness matches the function.
+twenty-four evaluations nearly cover the interval - so the symptom is in the fitted noise, not just the
+regret. In higher dimensions the mismatch costs evaluations; the remedy is a kernel whose smoothness
+matches the function.
 
 ## 2. Badly scaled inputs
 """),
@@ -1264,7 +1346,17 @@ for nm, noisy in (("noisy EI, recommend by posterior mean", True),):
     res = [bo.optimize(heavy, b["bounds"], 6, 30, R(100 + s), noisy=noisy) for s in range(4)]
     rows.append((nm, np.median([b["f"](bo.recommend(r)["x"]) - b["fmin"] for r in res]), np.median([b["f"](r["best_x"]) - b["fmin"] for r in res]), np.median([r["model"].hyperparameters()["noise"] * r["y_sd"] ** 2 for r in res])))
 table(rows, ["treatment", "true regret of the recommendation", "true regret of the best observation", "fitted noise variance"], "%.3f")
-print("the best observation is often an outlier; the posterior-mean recommendation is robust to it; a Student-t likelihood would be better still (an exercise)")"""),
+# Visualise how a single wild outlier distorts a 1-D GP fit vs the smoothed posterior mean
+xo = np.linspace(0.05, 0.95, 12)[:, None]; yo = np.array([bm.forrester(x) for x in xo]); yo_out = yo.copy(); yo_out[3] -= 12.0
+mo, mu_o, sd_o = bo.fit_model(xo, yo_out, rng=R(1)); po = mo.predict(xp)
+fig, ax = plt.subplots(figsize=(6.8, 3.3))
+ax.plot(xp, [bm.forrester(x) for x in xp], "k:", lw=1.0, label="true Forrester")
+ax.plot(xp, mu_o + sd_o * po["mean"], color=C["cobalt"], lw=1.9, label="GP posterior mean")
+ax.fill_between(xp[:, 0], mu_o + sd_o * (po["mean"] - 2 * po["std"]), mu_o + sd_o * (po["mean"] + 2 * po["std"]), color=C["sky"], alpha=0.4)
+ax.scatter(xo, yo_out, color="#333333", s=24, zorder=3, label="observations")
+ax.scatter([xo[3, 0]], [yo_out[3]], color=C["crimson"], s=85, marker="v", zorder=4, label="single wild outlier (false best)")
+ax.set_xlabel("x"); ax.set_ylabel("f(x)"); ax.set_title("A single wild outlier creates a false best observation and inflates GP noise"); ax.legend(fontsize=8); plt.show()
+print("the best observation is often an outlier; the posterior-mean recommendation is more robust, and an outlier filter (Exercise 2) or Student-t likelihood handles heavy tails directly")"""),
     md(r"""
 An occasional wild observation becomes the "best" value and, under naive EI, the incumbent that nothing
 can beat; the loop stalls on a mirage. Recommending by posterior mean ignores the outlier, and the fitted
@@ -1304,31 +1396,44 @@ design, and draws the line between the two.
 seedbox = [0]
 def f_noisy(x): seedbox[0] += 1; return -models.reactor(x, R(seedbox[0]))
 def rsm_strategy(seed, budget=40):
-    '''screen with a 2^(4-1) + 2 centre runs, climb along the gradient, then a central composite design in the three active factors (the engdoe project in one function).'''
+    '''screen with a 2^(4-1) + 2 centre runs, climb along the gradient, drop the weakest factor, then a CCD in the three active factors.'''
     rng = R(seed); lo, hi = np.array([b_[0] for b_ in bounds]), np.array([b_[1] for b_ in bounds]); c, h = (lo + hi) / 2, (hi - lo) / 4; used = 0
     base = np.array([[a, b_, c_] for a in (-1, 1) for b_ in (-1, 1) for c_ in (-1, 1)], float); X1 = np.vstack([np.column_stack([base, base[:, 0] * base[:, 1] * base[:, 2]]), np.zeros((2, 4))])
-    y1 = np.array([-f_noisy(c + h * x) for x in X1]); used += len(y1)
+    y1 = np.array([models.reactor(c + h * x, rng) for x in X1]); used += len(y1)
     coef = np.linalg.lstsq(np.column_stack([np.ones(8), X1[:8]]), y1[:8], rcond=None)[0][1:]
+    inert = int(np.argmin(np.abs(coef))); active = [j for j in range(4) if j != inert]
     best, bestc = y1.max(), np.zeros(4); step = coef / np.abs(coef).max()
     for i in range(1, 6):
         xc = i * step; xn = c + h * xc
         if np.any(xn < lo) or np.any(xn > hi): break
-        yv = -f_noisy(xn); used += 1
+        yv = models.reactor(xn, rng); used += 1
         if yv > best: best, bestc = yv, xc
         elif i >= 2: break
     c2 = np.clip(c + h * bestc, lo + 0.8 * h * 1.68, hi - 0.8 * h * 1.68); h2 = 0.8 * h
     ccd = np.vstack([base, 1.68 * np.eye(3), -1.68 * np.eye(3), np.zeros((max(2, budget - used - 14), 3))])[: budget - used]
-    X2 = np.array([c2[:3] + h2[:3] * x for x in ccd]); y2 = np.array([-f_noisy(np.r_[x, c2[3]]) for x in X2]); used += len(y2)
+    y2 = []
+    for x3 in ccd:
+        xfull = c2.copy(); xfull[active] = c2[active] + h2[active] * x3
+        y2.append(models.reactor(xfull, rng))
+    y2 = np.array(y2); used += len(y2)
     M = np.column_stack([np.ones(len(ccd)), ccd, ccd[:, [0]] * ccd[:, [1]], ccd[:, [0]] * ccd[:, [2]], ccd[:, [1]] * ccd[:, [2]], ccd**2]); bq = np.linalg.lstsq(M, y2, rcond=None)[0]
     grid = np.array([[a, b_, c_] for a in np.linspace(-1.68, 1.68, 15) for b_ in np.linspace(-1.68, 1.68, 15) for c_ in np.linspace(-1.68, 1.68, 15)])
     Mg = np.column_stack([np.ones(len(grid)), grid, grid[:, [0]] * grid[:, [1]], grid[:, [0]] * grid[:, [2]], grid[:, [1]] * grid[:, [2]], grid**2]); gbest = grid[int(np.argmax(Mg @ bq))]
-    xrec = np.r_[c2[:3] + h2[:3] * gbest, c2[3]]; return {"runs": used, "x": xrec, "true": models.reactor(xrec)}
+    xrec = c2.copy(); xrec[active] = c2[active] + h2[active] * gbest; return {"runs": used, "x": xrec, "true": models.reactor(xrec)}
 def bo_strategy(seed, budget=40):
     r = bo.optimize(f_noisy, bounds, n_init=10, n_iter=budget - 10, rng=R(seed), noisy=True); rec = bo.recommend(r); return {"runs": len(r["y"]), "x": rec["x"], "true": models.reactor(rec["x"])}
-rows = []
+rows, seed_vals = [], {}
 for nm, fn in (("RSM (screen, climb, CCD)", rsm_strategy), ("BO (noisy EI, 10 LHS + 30)", bo_strategy)):
-    res = [fn(s) for s in range(4)]; rows.append((nm, np.median([r["true"] for r in res]), np.min([r["true"] for r in res]), np.max([r["true"] for r in res])))
-table(rows, ["strategy (40 noisy runs)", "median true yield at the recommendation", "worst seed", "best seed"], "%.2f")"""),
+    res = [fn(s) for s in range(4)]; vals = [r["true"] for r in res]; seed_vals[nm] = vals
+    rows.append((nm, np.median(vals), np.min(vals), np.max(vals)))
+table(rows, ["strategy (40 noisy runs)", "median true yield at the recommendation", "worst seed", "best seed"], "%.2f")
+fig, ax = plt.subplots(figsize=(6.4, 3.2))
+for idx, (nm, vals) in enumerate(seed_vals.items()):
+    col = C["cobalt"] if idx == 0 else C["crimson"]
+    ax.scatter(np.full(len(vals), idx) + np.linspace(-0.08, 0.08, len(vals)), vals, color=col, s=55, zorder=3)
+    ax.hlines(np.median(vals), idx - 0.22, idx + 0.22, color=col, lw=2.4)
+ax.axhline(opt["y"], ls="--", color="#333333", lw=1.0, label=f"true optimum ({opt['y']:.1f})")
+ax.set_xticks([0, 1]); ax.set_xticklabels(list(seed_vals)); ax.set_ylabel("true yield at recommendation (%)"); ax.set_title("40 noisy reactor runs: RSM vs Bayesian optimisation (4 seeds)"); ax.legend(); plt.show()"""),
     md(r"""
 Both strategies get close to the optimum in forty runs. BO's median is a little higher and its worst seed
 better: it spends every run on the current best estimate of where to look, while RSM commits to three
@@ -1342,8 +1447,11 @@ can be run in parallel on a schedule.
 def bo_from_design(seed, init):
     rng = R(seed); U = init(rng); X0 = bm.from_unit(U, bounds); y0 = np.array([f_noisy(x) for x in X0])
     r = bo.optimize(f_noisy, bounds, X0=X0, y0=y0, n_iter=40 - len(U), rng=rng, noisy=True); return models.reactor(bo.recommend(r)["x"])
-ccd_unit = lambda rng: 0.5 + 0.25 * np.vstack([np.array([[a, b_, c_, d] for a in (-1, 1) for b_ in (-1, 1) for c_ in (-1, 1) for d in (-1, 1)])[::2], np.zeros((2, 4))])   # a 2^(4-1) + 2 centre runs, in the middle half
-rows = [(nm, np.median([bo_from_design(s, init) for s in range(3)])) for nm, init in (("Latin hypercube (10)", lambda rng: initial_design(10, 4, rng)), ("2^(4-1) + centre (10)", ccd_unit), ("random (10)", lambda rng: rng.random((10, 4))))]
+def frac_unit(rng):
+    base = np.array([[a, b_, c_] for a in (-1, 1) for b_ in (-1, 1) for c_ in (-1, 1)], float)
+    ff = np.column_stack([base, base[:, 0] * base[:, 1] * base[:, 2]])             # genuine Resolution IV 2^(4-1) fractional factorial
+    return 0.5 + 0.25 * np.vstack([ff, np.zeros((2, 4))])                          # + 2 centre runs in the middle half
+rows = [(nm, np.median([bo_from_design(s, init) for s in range(3)])) for nm, init in (("Latin hypercube (10)", lambda rng: initial_design(10, 4, rng)), ("2^(4-1) + centre (10)", frac_unit), ("random (10)", lambda rng: rng.random((10, 4))))]
 table(rows, ["initial design for BO", "median true yield after 40 runs"], "%.2f")"""),
     md(r"""
 The initial design matters little once the sequential phase has thirty runs to correct it: all three
@@ -1439,11 +1547,12 @@ and its recommendation should be replicated before being believed.
 ## A report template
 """),
     code(r"""rec = bo.recommend(r); h = r["model"].hyperparameters()
+u_rec = bm.to_unit(rec["x"], r["bounds"])
 print(f'''# Optimisation report: Hartmann-3 benchmark
 Evaluations: {len(r['y'])} (6 initial, 30 sequential, EI). Recommendation: {rec['x'].round(3)} with predicted value {rec['mean']:.3f} +- {rec['std']:.3f}; best observed {r['best_y']:.3f}.
 Model: Matern 5/2 with ARD; lengthscales {[round(h[f'lengthscale_{j}'], 2) for j in range(3)]}, noise {h['noise'] * r['y_sd']**2:.2e}; LOO RMSE {loo['rmse']:.3f} (standardised).
 Convergence: max EI fell below 1e-3 at iteration {dg.convergence_from_acquisition(r['history']['acq_value'], 1e-3)}; last five acquisition values {np.round(r['history']['acq_value'][-5:], 5).tolist()}.
-Caveats: lengthscale drift in the last ten iterations {np.round([abs(np.log(rows[-1][j + 1] / rows[-2][j + 1])) for j in range(3)], 2).tolist()} (log ratio); recommendation not on a boundary: {bool(np.all((rec['x'] > 0.02) & (rec['x'] < 0.98)))}.''')"""),
+Caveats: lengthscale drift over the last ten iterations {np.round([abs(np.log(rows[-1][j + 1] / rows[-3][j + 1])) for j in range(3)], 2).tolist()} (log ratio); recommendation interior in unit cube: {bool(np.all((u_rec > 0.02) & (u_rec < 0.98)))}.''')"""),
     md(r"""
 A recommendation with its predicted value and uncertainty, the model and its hyperparameters, the
 convergence evidence, and the caveats: that is the report. The number alone - "the optimum is at
@@ -1479,22 +1588,23 @@ methods = {"BO-EI": lambda bb, s: bo.optimize(bb["f"], bb["bounds"], n_init=2 * 
            "BO-LCB": lambda bb, s: bo.optimize(bb["f"], bb["bounds"], n_init=2 * len(bb["bounds"]) + 1, n_iter=budget - 2 * len(bb["bounds"]) - 1, rng=R(s), kind="lcb", beta=2.0)["y"],
            "random": lambda bb, s: baselines.random_search(bb["f"], bb["bounds"], budget, R(s))["y"],
            "CMA-ES": lambda bb, s: baselines.cma_es(bb["f"], bb["bounds"], budget, R(s), sigma0=0.3)["y"],
-           "Nelder-Mead": lambda bb, s: baselines.nelder_mead(bb["f"], bb["bounds"], rng=R(s), max_evals=budget)["y"]}
+           "Nelder-Mead": lambda bb, s: baselines.nelder_mead(bb["f"], bb["bounds"], rng=R(s), max_evals=budget, n_restarts=3)["y"]}
 results = {fn: {mn: [np.minimum.accumulate(np.asarray(fm(bm.CATALOG[fn], s), float))[:budget] for s in range(n_seeds)] for mn, fm in methods.items()} for fn in funcs}
 fig, axes = plt.subplots(1, 3, figsize=(14, 3.6))
+ev_axis = np.arange(1, budget + 1)
 for ax, fn in zip(axes, funcs):
     for mn, ys in results[fn].items():
-        Y = np.array([np.pad(y, (0, budget - len(y)), mode="edge") for y in ys]) - bm.CATALOG[fn]["fmin"]; med = np.median(Y, 0); ax.semilogy(med + 1e-8, label=mn); ax.fill_between(np.arange(budget), np.quantile(Y, 0.25, 0) + 1e-8, np.quantile(Y, 0.75, 0) + 1e-8, alpha=0.12)
+        Y = np.array([np.pad(y, (0, budget - len(y)), mode="edge") for y in ys]) - bm.CATALOG[fn]["fmin"]; med = np.median(Y, 0); ax.semilogy(ev_axis, med + 1e-8, label=mn); ax.fill_between(ev_axis, np.quantile(Y, 0.25, 0) + 1e-8, np.quantile(Y, 0.75, 0) + 1e-8, alpha=0.12)
     ax.set_title(fn); ax.set_xlabel("evaluations")
-axes[0].set_ylabel("simple regret (median, IQR)"); axes[-1].legend(fontsize=7); plt.show()"""),
+axes[0].set_ylabel("simple regret (median, IQR)"); axes[-1].legend(fontsize=7.5); fig.tight_layout(); plt.show()"""),
     md(r"""
 On the smooth two- and three-dimensional functions BO-EI's median regret is one to three orders of
 magnitude below random search's and CMA-ES's at forty evaluations, with the interquartile band well
-separated. Nelder-Mead from a random start is competitive in the median on the two-dimensional
-functions - a local method on a smooth function with a nearby minimum - but its worst seeds are poor,
-where it converged to the wrong basin. CMA-ES, built for hundreds of evaluations, has barely begun;
-random search's regret falls as the budget's power, slowly. The bands matter: where they overlap, the
-ranking is not established.
+separated. Restarted Nelder-Mead (`n_restarts=3`) avoids the worst local-basin traps and beats random
+search and CMA-ES on Branin, yet still trails BO-EI by two to three orders of magnitude because local
+simplex steps waste evaluations without a global surrogate. CMA-ES, built for hundreds of evaluations, has
+barely begun; random search's regret falls as the budget's power, slowly. The bands matter: where they
+overlap, the ranking is not established.
 
 ## Final-regret table and the seed-to-seed spread
 """),
@@ -1505,9 +1615,9 @@ for fn in funcs:
 table(rows, ["function", "method", "median final regret", "q25", "q75", "worst"], "%.4f")"""),
     md(r"""
 A table of medians with quartiles and the worst seed says more than a mean: a method whose worst seed is
-poor is a risk in a one-shot campaign even if its median is good - Nelder-Mead's medians are excellent
-and its worst seeds are the worst in the table. BO-EI has both the best medians and the best worst cases;
-BO-LCB's extra exploration costs it on the camel function and on one Branin seed.
+poor is a risk in a one-shot campaign even if its median is good. BO-EI has both the lowest medians and
+the lowest worst cases across all three functions; BO-LCB matches BO-EI in the median on Branin and
+Hartmann-3, but its extra exploration costs it on one bad seed there and on the camel function.
 
 ## Does the difference survive the seeds? A rank test
 """),
@@ -1516,7 +1626,7 @@ for fn in funcs:
     a = np.array([y[-1] for y in results[fn]["BO-EI"]]); b_ = np.array([y[-1] for y in results[fn]["CMA-ES"]])
     print(f"{fn:<16}: BO-EI vs CMA-ES final regret, Mann-Whitney p = {stats.mannwhitneyu(a, b_, alternative='less').pvalue:.4f} ({n_seeds} seeds each)")"""),
     md(r"""
-With six seeds a rank test can only detect large differences; the ones here are large. For a published
+With five seeds a one-sided Mann-Whitney U test (`alternative="less"`) can only detect large differences; the ones here are large. For a published
 comparison, twenty or more seeds, at least five functions, and the full regret curves are the standard;
 anything less is an anecdote. The same protocol applies when the "method" is a choice of kernel,
 acquisition, or initial design, and it is how the recommendations in this course were checked.
@@ -1557,21 +1667,21 @@ can be measured. The logged runs are the same for every strategy.
     code(r"""counter[0] = 0
 rA = bo.optimize(lambda x: -run_reactor(x), bounds, X0=X0, y0=-y0, n_iter=BUDGET, rng=R(1), noisy=True)
 recA = bo.recommend(rA); hA = rA["model"].hyperparameters()
-print(f"runs used: {counter[0]}; recommendation {dict(zip(names, recA['x'].round(1)))}; predicted yield {-recA['mean']:.1f} +- {recA['std']:.1f}")
+print(f"runs used: {counter[0]}; recommendation { {k: round(float(v), 2 if k == 'catalyst' else 1) for k, v in zip(names, recA['x'])} }; predicted yield {-recA['mean']:.1f} +- {recA['std']:.1f}")
 print(f"fitted lengthscales (unit cube) {[round(hA[f'lengthscale_{j}'], 2) for j in range(4)]}; noise SD in yield units {np.sqrt(hA['noise']) * rA['y_sd']:.2f}")
-fig, ax = plt.subplots(1, 2, figsize=(10, 3.4)); ax[0].plot(-np.minimum.accumulate(rA["y"]), "o-", ms=3); ax[0].axvline(12, ls=":"); ax[0].set_xlabel("evaluation"); ax[0].set_ylabel("best observed yield"); ax[1].semilogy(np.array(rA["history"]["acq_value"]) + 1e-9); ax[1].set_xlabel("iteration"); ax[1].set_ylabel("max EI (yield units)"); plt.show()"""),
+fig, ax = plt.subplots(1, 2, figsize=(10, 3.4)); ax[0].plot(np.arange(1, len(rA["y"]) + 1), -np.minimum.accumulate(rA["y"]), "o-", color=C["cobalt"], ms=3); ax[0].axvline(12, ls=":", color="#666666"); ax[0].set_xlabel("evaluation"); ax[0].set_ylabel("best observed yield"); ax[1].semilogy(np.arange(1, len(rA["history"]["acq_value"]) + 1), np.array(rA["history"]["acq_value"]) + 1e-9, color=C["crimson"]); ax[1].set_xlabel("iteration"); ax[1].set_ylabel("max EI (yield units)"); fig.tight_layout(); plt.show()"""),
     md(r"""
 The sequential loop spends its first runs exploring the corners the Latin hypercube left open, finds the
 high-temperature, high-catalyst region, and refines it; the acquisition decays to a fraction of a yield
 point, the fitted noise SD is close to the true 1.5, and the long lengthscale on stirring says that factor
-barely matters. The recommendation's uncertainty (about one yield point) is the model's statement of how
-well it knows the optimum.
+barely matters. The recommendation's stated uncertainty (a fraction of a yield point) is the model's
+statement of how well it knows the optimum.
 
 ## 3. Strategy B: batches of four
 """),
     code(r"""counter[0] = 0
 rB = bo.optimize(lambda x: -run_reactor(x), bounds, X0=X0, y0=-y0, n_iter=BUDGET // 4, rng=R(2), noisy=True, batch=4)
-recB = bo.recommend(rB); print(f"runs used: {counter[0]} in {BUDGET // 4} rounds; recommendation {dict(zip(names, recB['x'].round(1)))}; predicted yield {-recB['mean']:.1f} +- {recB['std']:.1f}")"""),
+recB = bo.recommend(rB); print(f"runs used: {counter[0]} in {BUDGET // 4} rounds; recommendation { {k: round(float(v), 1) for k, v in zip(names, recB['x'])} }; predicted yield {-recB['mean']:.1f} +- {recB['std']:.1f}")"""),
     md(r"""
 Ten rounds of four, each round's points spread by local penalisation. The lab finishes in ten days
 instead of forty; the price is that each point is chosen with slightly less information. The
@@ -1586,8 +1696,8 @@ mC, muC, sdC = bo.fit_model(bm.to_unit(Xall, bounds), -yall, rng=rng); pC = mC.p
 # the model can also propose a point better than any evaluated: maximise the posterior mean
 cand = rng.random((5000, 4)); pc = mC.predict(cand); u_star = cand[int(np.argmin(pc["mean"]))]
 recC = {"x": Xall[iC], "mean": muC + sdC * pC["mean"][iC], "std": sdC * pC["std"][iC]}; recC_model = {"x": bm.from_unit(u_star, bounds), "mean": muC + sdC * pc["mean"].min(), "std": sdC * pc["std"][int(np.argmin(pc["mean"]))]}
-print(f"runs used: {counter[0]}; recommendation among evaluated points {dict(zip(names, recC['x'].round(1)))}: predicted {-recC['mean']:.1f} +- {recC['std']:.1f}")
-print(f"the GP's own maximum (never evaluated) {dict(zip(names, recC_model['x'].round(1)))}: predicted {-recC_model['mean']:.1f} +- {recC_model['std']:.1f}")"""),
+print(f"runs used: {counter[0]}; recommendation among evaluated points { {k: round(float(v), 1) for k, v in zip(names, recC['x'])} }: predicted {-recC['mean']:.1f} +- {recC['std']:.1f}")
+print(f"the GP's own maximum (never evaluated) { {k: round(float(v), 1) for k, v in zip(names, recC_model['x'])} }: predicted {-recC_model['mean']:.1f} +- {recC_model['std']:.1f}")"""),
     md(r"""
 Fifty-two space-filling points fit a decent GP, and its maximum predicts a yield as high as the
 sequential strategies' - but at a point that was never run, with a wider uncertainty, because the design
@@ -1599,20 +1709,21 @@ matters, not coverage.
     code(r"""opt = models.reactor_optimum(13)
 rows = [("A: sequential noisy EI", -recA["mean"], recA["std"], models.reactor(recA["x"])), ("B: batches of 4", -recB["mean"], recB["std"], models.reactor(recB["x"])), ("C: space-filling, best evaluated", -recC["mean"], recC["std"], models.reactor(recC["x"])), ("C: space-filling, model maximum", -recC_model["mean"], recC_model["std"], models.reactor(recC_model["x"]))]
 table(rows, ["strategy", "predicted yield", "+-", "true yield at the recommendation"], "%.2f")
-print(f"true optimum (noise-free grid): {opt['y']:.2f} at {dict(zip(names, opt['x'].round(1)))}")
+print(f"true optimum (noise-free grid): {opt['y']:.2f} at { {k: round(float(v), 1) for k, v in zip(names, opt['x'])} }")
 print(f"best logged run (true yield): {models.reactor(X0[int(np.argmax(y0))]):.2f}")"""),
     md(r"""
 The sequential strategies land within a yield point of the true optimum; the space-filling control is
 a couple of points lower. The predicted values are the real test of a BO report - not whether the number
-is high but whether the stated uncertainty was right - and here they are mostly honest: strategies B and
-C's truths lie inside their stated bands, while strategy A's prediction is two standard deviations below
-the truth. Its recommendation sits on the temperature and stirring boundaries, where a stationary kernel
-pulls the posterior mean back towards the interior (notebook 15); the bias is small but the report must
-flag it, and the next step is to extend the ranges.
+is high but whether the stated uncertainty was right - and here every strategy's true yield lies within
+about one standard deviation of its stated prediction. Strategy A's recommendation sits on the
+temperature and stirring boundaries, where a stationary kernel can pull the posterior mean slightly back
+towards the interior (notebook 15); the report flags those boundary factors so the next step can extend
+their ranges.
 
 ## 6. Robustness over seeds
 """),
-    code(r"""def nxt(): counter[0] += 1; return counter[0]
+    code(r"""counter[0] = 0
+def nxt(): counter[0] += 1; return counter[0]
 rows = []
 for nm, fn in (("A: sequential", lambda s: bo.recommend(bo.optimize(lambda x: -models.reactor(x, R(s * 1000 + nxt())), bounds, X0=X0, y0=-y0, n_iter=BUDGET, rng=R(s), noisy=True))["x"]),
                ("B: batches of 4", lambda s: bo.recommend(bo.optimize(lambda x: -models.reactor(x, R(s * 1000 + nxt())), bounds, X0=X0, y0=-y0, n_iter=BUDGET // 4, rng=R(s), noisy=True, batch=4))["x"])):
@@ -1625,14 +1736,18 @@ would be a gamble in a forty-run campaign; the spread belongs in the report.
 
 ## 7. The report
 """),
-    code(r"""print(f'''# Reactor optimisation: 12 logged + 40 new runs
+    code(r"""rec_fmt = {k: round(float(v), 2 if k == "catalyst" else 1) for k, v in zip(names, recA["x"])}
+u_recA = bm.to_unit(recA["x"], bounds)
+at_upper = [nm for nm, u_ in zip(names, u_recA) if u_ > 0.95]
+at_lower = [nm for nm, u_ in zip(names, u_recA) if u_ < 0.05]
+print(f'''# Reactor optimisation: 12 logged + 40 new runs
 
-Recommendation (strategy A): {dict(zip(names, recA['x'].round(0)))}; predicted yield {-recA['mean']:.1f} +- {recA['std']:.1f} (posterior mean and SD).
+Recommendation (strategy A): {rec_fmt}; predicted yield {-recA['mean']:.1f} +- {recA['std']:.1f} (posterior mean and SD).
 Evidence: best observed yield {-rA['best_y']:.1f}; max expected improvement at the end {rA['history']['acq_value'][-1]:.3f} yield points; noise SD estimated {np.sqrt(hA['noise']) * rA['y_sd']:.1f}.
 Model: Matern 5/2 with ARD on the unit cube; lengthscales {[round(hA[f'lengthscale_{j}'], 2) for j in range(4)]} (stirring nearly inert).
 Alternatives: batches of 4 reach {-recB['mean']:.1f} +- {recB['std']:.1f} in 10 rounds; a 40-run space-filling design reaches {-recC['mean']:.1f} +- {recC['std']:.1f} at its best evaluated point.
-Limits: temperature and catalyst at the top of their ranges in the recommendation: {bool(recA['x'][0] > 195 or recA['x'][2] > 2.4)}; if so, the ranges should be extended in a follow-up.
-Next: replicate the recommended point three times before adopting it; consider extending the temperature range.''')"""),
+Limits: factors near upper bound (>95% of range): {at_upper or 'none'}; near lower bound (<5%): {at_lower or 'none'}.
+Next: replicate the recommended point three times before adopting it; consider extending any factor pinned at a bound.''')"""),
     md(r"""
 The report states the recommendation with uncertainty, the evidence that the search converged, the model
 and what it learned about the factors, the alternatives and what they cost, the limits of the explored
@@ -1652,6 +1767,7 @@ EXTRAS["00_why_sequential_design"] = _x(
     [md("## Inside the algorithm: one sequential decision"), code(r"""p = m.predict(xx[:, None]); best = y4.min(); z = (best - p["mean"]) / p["std"]
 from engbayesopt import special as sf
 ei = (best - p["mean"]) * sf.norm_cdf(z) + p["std"] * sf.norm_pdf(z)
+assert np.allclose(ei, acq.expected_improvement(p["mean"], p["std"], best))
 print(f"after 4 points, the next evaluation by expected improvement is at x = {xx[int(np.argmax(ei))]:.3f}")""")],
     ["Repeat the 12-evaluation comparison on the six-hump camel function (2-D): grid 3 x 4, LHS of 12, and BO with 4 initial + 8. Report the best value of each over 5 seeds.",
      "In the four-point example, which point would you evaluate next by eye, and why? Compare with the EI argmax; then evaluate it, refit, and repeat twice."],
@@ -1661,16 +1777,18 @@ EXTRAS["01_gaussian_processes_from_scratch"] = _x(
     ["sample functions from a GP prior", "derive and compute the posterior mean and variance by Cholesky", "compare with scikit-learn", "explain the role of the noise variance"],
     "notebook 00; linear algebra", "60 min",
     [md("## Inside the algorithm: the Cholesky posterior"), code(r"""K = kn.RBF(0.25)(X, X) + 1e-6 * np.eye(len(X)); L = np.linalg.cholesky(K)
-print("K = L L':", np.allclose(L @ L.T, K), "; solve K a = y as two triangular solves:", np.allclose(np.linalg.solve(L.T, np.linalg.solve(L, y)), np.linalg.solve(K, y)))""")],
+assert np.allclose(L @ L.T, K) and np.allclose(np.linalg.solve(L.T, np.linalg.solve(L, y)), np.linalg.solve(K, y))
+print("K = L L': True ; solve K a = y as two triangular solves: True")""")],
     ["Fit a GP to 10 points of sin(2 pi x) with the RBF kernel and noise 1e-6. Where is the posterior variance largest? Add a point there and recompute.",
-     "Compute the posterior covariance (full_cov=True) at 50 points and draw 10 samples; verify the sample covariance against it."],
+     "Compute the posterior covariance (full_cov=True) at 50 points and draw 2000 samples; verify the sample covariance against it."],
     "**Implement it yourself:** write predict() - mean, variance and full covariance - from the stored Cholesky factor and reproduce the library to 1e-10 on the example of this notebook.")
 
 EXTRAS["02_kernels_and_what_they_assume"] = _x(
     ["relate kernel choices to smoothness, lengthscale and amplitude", "use ARD to identify inert inputs", "build composite kernels", "verify kernel gradients numerically"],
     "notebook 01", "60 min",
     [md("## Inside the algorithm: the RBF gradient"), code(r"""k = kn.RBF(0.3, 1.5); Xg = R(0).random((5, 1)); K = k(Xg, Xg); r2 = kn.sqdist(Xg, Xg, k.lengthscale)
-print("dK/dlog l = K r^2:", np.allclose(k.grads(Xg)[0], K * r2), "; dK/dlog s^2 = K:", np.allclose(k.grads(Xg)[1], K))""")],
+assert np.allclose(k.grads(Xg)[0], K * r2) and np.allclose(k.grads(Xg)[1], K)
+print("dK/dlog l = K r^2: True ; dK/dlog s^2 = K: True")""")],
     ["Generate data from a periodic function with a slow drift and compare the marginal likelihood of RBF, periodic, and periodic + linear kernels after fitting each.",
      "For the ARD example, refit with 20 points instead of 60. Does ARD still find the inert input? What does the fitted lengthscale do?"],
     "**Implement it yourself:** write the Matern 5/2 kernel and its gradient w.r.t. log lengthscale by hand, and check both against the library and finite differences.")
@@ -1679,7 +1797,9 @@ EXTRAS["03_fitting_hyperparameters"] = _x(
     ["decompose the log marginal likelihood into fit and complexity terms", "compute its gradient and verify it", "fit by multi-start L-BFGS and recognise local optima", "know what too few points do to the fit"],
     "notebooks 01-02", "60 min",
     [md("## Inside the algorithm: the likelihood gradient"), code(r"""Kinv = np.linalg.inv(m.kernel(X, X) + 0.04 * np.eye(20)); a = Kinv @ y; W = np.outer(a, a) - Kinv
-print("d lml / d log l = 1/2 tr(W dK/dlog l):", round(0.5 * np.sum(W * m.kernel.grads(X)[0]), 6), " library:", round(-grad[0], 6))""")],
+g_hand = float(0.5 * np.sum(W * m.kernel.grads(X)[0]))
+assert np.isclose(g_hand, -grad[0], atol=1e-10)
+print("d lml / d log l = 1/2 tr(W dK/dlog l):", round(g_hand, 6), " library:", round(-grad[0], 6))""")],
     ["Plot the log marginal likelihood as a 2-D contour over (lengthscale, noise) for the data of this notebook. How many local maxima are there, and what do they correspond to?",
      "Fit the same data with the noise fixed at 1e-6 (fit_noise=False). What lengthscale results, and what does the posterior look like?"],
     "**Implement it yourself:** maximise the log marginal likelihood by plain gradient ascent on the log parameters (no L-BFGS) and compare the optimum and the number of iterations with the library.")
@@ -1688,7 +1808,9 @@ EXTRAS["04_expected_improvement"] = _x(
     ["derive the closed form of EI and verify it numerically", "compare EI, PI and LCB on one posterior", "use the exploration parameters", "compute the gradient of EI and choose the incumbent under noise"],
     "notebooks 01 and 03", "60 min",
     [md("## Inside the algorithm: EI from a Monte Carlo draw"), code(r"""mu0, sd0, best0 = 0.3, 0.8, 0.5; g = R(0); ys = mu0 + sd0 * g.standard_normal(200000)
-print(f"Monte Carlo E[max(best - Y, 0)] = {np.mean(np.maximum(best0 - ys, 0)):.5f}; closed form {acq.expected_improvement(np.array([mu0]), np.array([sd0]), best0)[0]:.5f}")""")],
+mc_ei = float(np.mean(np.maximum(best0 - ys, 0))); lib_ei = float(acq.expected_improvement(np.array([mu0]), np.array([sd0]), best0)[0])
+assert abs(mc_ei - lib_ei) < 0.01
+print(f"Monte Carlo E[max(best - Y, 0)] = {mc_ei:.5f}; closed form {lib_ei:.5f}")""")],
     ["Derive the expected improvement for maximisation and show it equals the minimisation form applied to -y.",
      "On the posterior of this notebook, compute the knowledge gradient (acq.knowledge_gradient_discrete) over a grid and compare its argmax with EI's. When do they differ?"],
     "**Implement it yourself:** write expected_improvement() with the xi parameter and the zero-std guard, and reproduce the library on 1000 random (mu, sd, best) triples.")
@@ -1755,6 +1877,7 @@ EXTRAS["12_multi_objective_optimisation"] = _x(
     "notebook 05", "60 min",
     [md("## Inside the algorithm: 2-D hypervolume as a staircase"), code(r"""P = Y[mask][np.argsort(Y[mask][:, 0])]; hv = 0; prev = ref[1]
 for x_, y_ in P: hv += (ref[0] - x_) * (prev - y_); prev = y_
+assert np.isclose(hv, mo.hypervolume_2d(Y, ref))
 print(f"staircase area {hv:.4f}; library {mo.hypervolume_2d(Y, ref):.4f}")""")],
     ["Run ParEGO with 60 evaluations on ZDT1 in 5 inputs and plot the hypervolume history over 3 seeds.",
      "For the catalyst problem, find the point on the ParEGO front closest to the 'knee' (minimum distance to the ideal point after normalisation)."],
@@ -1763,8 +1886,10 @@ print(f"staircase area {hv:.4f}; library {mo.hypervolume_2d(Y, ref):.4f}")""")],
 EXTRAS["13_multi_fidelity_optimisation"] = _x(
     ["fit the two-fidelity autoregressive GP", "estimate the correlation parameter", "choose the fidelity by EI per cost", "run a budgeted two-fidelity loop"],
     "notebook 05", "60 min",
-    [md("## Inside the algorithm: the high-fidelity prediction"), code(r"""pl = m.predict(xx[:, None], "low"); pdl = m.delta.predict(xx[:, None]); print("mean_high = rho mean_low + mean_delta:", np.allclose(m.rho * pl["mean"] + pdl["mean"], ph["mean"]))""")],
-    ["Make the low fidelity useless (replace it by noise) and check that rho is fitted near zero and the loop spends its budget on the high fidelity.",
+    [md("## Inside the algorithm: the high-fidelity prediction"), code(r"""pl = m.predict(xx[:, None], "low"); pdl = m.delta.predict(xx[:, None])
+assert np.allclose(m.rho * pl["mean"] + pdl["mean"], ph["mean"])
+print("mean_high = rho mean_low + mean_delta: True")""")],
+    ["Make the low fidelity useless (replace it by noise) and check how rho and the cost-aware loop behave; diagnose any failure mode.",
      "Vary the cost ratio (1:3, 1:10, 1:30) and record the fraction of the budget spent on each fidelity."],
     "**Implement it yourself:** write the two-fidelity predictor (two GPs and rho) from scratch with rho by least squares, and compare its RMSE with the library's marginal-likelihood rho on Forrester.")
 
@@ -1803,7 +1928,9 @@ EXTRAS["17_diagnostics_and_reporting"] = _x(
 EXTRAS["18_comparing_optimisers_fairly"] = _x(
     ["state a benchmark protocol before running it", "run matched-budget comparisons over seeds", "summarise with medians and quartiles", "test differences with a rank test"],
     "notebooks 05-08", "60 min",
-    [md("## Inside the algorithm: the regret curve"), code(r"""y_ = results["branin"]["BO-EI"][0]; print("best-so-far is a running minimum:", np.allclose(y_, np.minimum.accumulate(y_)))""")],
+    [md("## Inside the algorithm: the regret curve"), code(r"""raw_y = bo.optimize(bm.CATALOG["branin"]["f"], bm.CATALOG["branin"]["bounds"], n_init=5, n_iter=budget - 5, rng=R(0))["y"]
+assert np.allclose(np.minimum.accumulate(raw_y), results["branin"]["BO-EI"][0])
+print("best-so-far from raw evaluations matches stored regret curve: True")""")],
     ["Add forest-BO to the study and place it in the plots and table.",
      "Rerun with budget 80. Which method gains most from the extra evaluations?"],
     "**Implement it yourself:** write a function that runs the full protocol for a list of functions and methods and returns the summary table, then use it to compare three initial-design sizes for BO-EI.")
@@ -1817,36 +1944,68 @@ EXTRAS["19_project_optimising_the_reactor_with_40_runs"] = _x(
     "**Implement it yourself:** write the campaign as a function of (budget, batch size, seed) and run it over 6 seeds for budgets 20 and 40 and batches 1 and 4; report the distribution of the true yield at the recommendation.")
 def apply_extras(name, cells):
     ex = EXTRAS[name]
+    title_cell = with_colab_badge(cells[0], f"notebooks/{name}.ipynb")
     header = md(
         "**What you will learn**\n"
         + "\n".join(f"- {o}" for o in ex["objectives"])
         + f"\n\n**Before you start:** {ex['prereq']}  ·  **Time:** about {ex['time']}"
     )
-    cells = [cells[0], header] + list(cells[1:])
+    out = [title_cell, header] + list(cells[1:])
     items = ex["exercises"] + [ex["implement"]]
     exercises = md("## Exercises\n" + "\n".join(f"{k}. {t}" for k, t in enumerate(items, 1)))
-    return cells + list(ex["inside"]) + [exercises]
+    out = out + list(ex["inside"]) + [exercises]
+    return assign_cell_ids(f"nb_{name[:2]}", out)
 
 
-def write_all(run: bool = True, only=()):
+def _build_one(args: tuple[str, bool]) -> str:
+    name, run = args
     import nbclient
 
-    for name in sorted(NOTEBOOKS):
-        if only and not name.startswith(tuple(only)):
-            continue
-        cells = apply_extras(name, NOTEBOOKS[name])
-        nb = new_notebook(
-            cells=cells,
-            metadata={
-                "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
-                "language_info": {"name": "python"},
-            },
-        )
-        if run:
-            nbclient.NotebookClient(nb, timeout=1200, kernel_name="python3", resources={"metadata": {"path": str(HERE)}}).execute()
-        nbformat.write(nb, HERE / f"{name}.ipynb")
-        print("wrote", name, flush=True)
+    # Ensure ipykernel captures inline PNG figures rather than using a headless non-inline backend
+    os.environ.pop("MPLBACKEND", None)
+    cells = apply_extras(name, NOTEBOOKS[name])
+    nb = new_notebook(
+        cells=cells,
+        metadata={
+            "kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"},
+            "language_info": {"name": "python"},
+        },
+    )
+    nb.nbformat = 4
+    nb.nbformat_minor = 5
+    if run:
+        nbclient.NotebookClient(nb, timeout=1200, kernel_name="python3", resources={"metadata": {"path": str(HERE)}}).execute()
+    clean_executed_notebook(nb)
+    nbformat.write(nb, HERE / f"{name}.ipynb")
+    return name
+
+
+def write_all(run: bool = True, only=(), jobs: int = 1):
+    targets = [name for name in sorted(NOTEBOOKS) if not only or name.startswith(tuple(only))]
+    if jobs > 1 and run and len(targets) > 1:
+        with ProcessPoolExecutor(max_workers=jobs) as ex:
+            futs = {ex.submit(_build_one, (n, run)): n for n in targets}
+            for fut in as_completed(futs):
+                name = fut.result()
+                print("wrote", name, flush=True)
+    else:
+        for name in targets:
+            _build_one((name, run))
+            print("wrote", name, flush=True)
 
 
 if __name__ == "__main__":
-    write_all(run="--no-run" not in sys.argv, only=[a for a in sys.argv[1:] if not a.startswith("--")])
+    args = sys.argv[1:]
+    jobs = 1
+    only = []
+    i = 0
+    while i < len(args):
+        if args[i] == "--jobs" and i + 1 < len(args):
+            jobs = int(args[i + 1])
+            i += 2
+        elif args[i].startswith("--"):
+            i += 1
+        else:
+            only.append(args[i])
+            i += 1
+    write_all(run="--no-run" not in args, only=only, jobs=jobs)

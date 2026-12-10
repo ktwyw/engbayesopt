@@ -4,17 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "engbayesopt"
-version = "0.1.0"
-description = "Bayesian optimisation from scratch: Gaussian processes with analytic marginal-likelihood gradients, acquisition functions, the BO loop, constrained, multi-objective and multi-fidelity variants, baselines and diagnostics, validated against scikit-learn, SciPy and closed forms, and taught in a 20-notebook course."
+version = "0.2.0"
+description = "Bayesian optimisation from scratch: Gaussian processes with analytic marginal-likelihood and spatial gradients, acquisition functions, the BO loop, constrained, multi-objective and multi-fidelity variants, baselines and diagnostics, validated against scikit-learn, SciPy and closed forms, and taught in a 20-notebook course."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
-license-files = ["LICENSE"]
-authors = [{ name = "Yanwei Wang", email = "wangyanwei@gmail.com" }]
-keywords = ["Bayesian optimization", "Gaussian process", "expected improvement", "surrogate model", "sequential design",
-            "multi-objective", "multi-fidelity", "numpy", "education"]
+license-files = ["LICENSE", "DATA_LICENSE.md"]
+authors = [{ name = "Yanwei Wang", email = "yanwei.wang@nu.edu.kz" }]
+keywords = [
+    "Bayesian optimization",
+    "Gaussian process",
+    "expected improvement",
+    "surrogate model",
+    "sequential design",
+    "multi-objective",
+    "multi-fidelity",
+    "numpy",
+    "education",
+]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Education",
     "Operating System :: OS Independent",
@@ -23,6 +32,7 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering",
     "Topic :: Scientific/Engineering :: Mathematics",
     "Topic :: Scientific/Engineering :: Information Analysis",
@@ -31,8 +41,20 @@ classifiers = [
 dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
-notebooks = ["scipy>=1.11", "matplotlib>=3.7", "pandas>=1.5", "jupyterlab>=4"]
-dev = ["scipy>=1.11", "statsmodels>=0.14", "scikit-learn>=1.3", "pytest>=7", "ruff>=0.5", "matplotlib>=3.7", "pandas>=1.5", "nbformat>=5", "nbclient>=0.9", "ipykernel>=6"]
+notebooks = ["scipy>=1.11", "matplotlib>=3.7", "pandas>=1.5", "scikit-learn>=1.3", "jupyterlab>=4"]
+dev = [
+    "scipy>=1.11",
+    "scikit-learn>=1.3",
+    "pytest>=7",
+    "ruff>=0.5",
+    "matplotlib>=3.7",
+    "pandas>=1.5",
+    "pillow>=10",
+    "markdown-it-py>=3.0",
+    "nbformat>=5",
+    "nbclient>=0.9",
+    "ipykernel>=6",
+]
 
 [project.urls]
 Homepage = "https://github.com/ktwyw/engbayesopt"
@@ -48,7 +70,11 @@ engbayesopt = ["data/*.csv"]
 [tool.pytest.ini_options]
 testpaths = ["tests", "src/engbayesopt"]
 addopts = "--doctest-modules"
-filterwarnings = ["error::FutureWarning", "error::DeprecationWarning:engbayesopt.*", "error::RuntimeWarning:engbayesopt.*"]
+filterwarnings = [
+    "error::FutureWarning",
+    "error::DeprecationWarning:engbayesopt.*",
+    "error::RuntimeWarning:engbayesopt.*",
+]
 
 [tool.ruff]
 line-length = 120

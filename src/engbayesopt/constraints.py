@@ -38,31 +38,68 @@ def expected_feasible_improvement(obj_model, con_models, U, best_s: float) -> np
     return ei * pf
 
 
-def optimize_constrained(f, constraints, bounds, n_init: int = 6, n_iter: int = 30, rng=None, kernel=None) -> dict:
-    """Minimise f subject to c_j(x) <= 0, each c_j a black box evaluated with f. `constraints` is a list of
-    functions. Infeasible points are still used to train the constraint models; the incumbent is the best
-    feasible observation (or the least-infeasible if none is feasible yet)."""
+def optimize_constrained(
+    f,
+    constraints,
+    bounds,
+    n_init: int = 6,
+    n_iter: int = 30,
+    rng=None,
+    kernel=None,
+    X0=None,
+    y0=None,
+    C0=None,
+) -> dict:
+    """Minimise f subject to c_j(x) <= 0, each c_j a black box evaluated with f. ``constraints`` is a list of
+    functions. Infeasible points are still used to train the constraint models. Before any feasible point is
+    observed, the acquisition maximises the pure probability of feasibility (Gardner et al. 2014); once at
+    least one feasible point exists, it maximises expected feasible improvement (EI * PF). Optional warm-start
+    data ``(X0, y0, C0)`` may be supplied."""
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
-    U = bo.initial_design(n_init, d, rng)
-    X = bm.from_unit(U, bounds)
-    y = np.array([f(x) for x in X])
-    C = np.array([[c(x) for c in constraints] for x in X])
+    if X0 is None:
+        U = bo.initial_design(n_init, d, rng)
+        X = bm.from_unit(U, bounds)
+        y = np.array([f(x) for x in X], float)
+        C = np.array([[c(x) for c in constraints] for x in X], float)
+    else:
+        X = np.atleast_2d(np.asarray(X0, float))
+        U = bm.to_unit(X, bounds)
+        y = np.asarray(y0, float)
+        if C0 is None:
+            C = np.array([[c(x) for c in constraints] for x in X], float)
+        else:
+            C = np.asarray(C0, float)
+            if C.ndim == 1:
+                C = C[:, None]
     hist = []
     for it in range(n_iter):
         feas = np.all(C <= 0, axis=1)
         obj_model, mu, sd = bo.fit_model(U, y, kernel, rng=rng)
-        con_models = [bo.fit_model(U, C[:, j], kernel, rng=rng)[0] for j in range(len(constraints))]
-        con_scale = [(C[:, j].mean(), C[:, j].std() if C[:, j].std() > 0 else 1.0) for j in range(len(constraints))]
-        best_s = float(np.min((y[feas] - mu) / sd)) if feas.any() else float(np.max((y - mu) / sd))
+        con_models, con_scale = [], []
+        for j in range(len(constraints)):
+            cm_gp, cm_mu, cm_sd = bo.fit_model(U, C[:, j], kernel, rng=rng)
+            con_models.append(cm_gp)
+            con_scale.append((cm_mu, cm_sd))
+        has_feas = bool(feas.any())
+        best_s = float(np.min((y[feas] - mu) / sd)) if has_feas else None
 
-        def score(Ucand, obj_model=obj_model, best_s=best_s, con_models=con_models, con_scale=con_scale):
-            p = obj_model.predict(Ucand)
-            ei = acq.expected_improvement(p["mean"], p["std"], best_s)
+        def score(
+            Ucand,
+            obj_model=obj_model,
+            best_s=best_s,
+            has_feas=has_feas,
+            con_models=con_models,
+            con_scale=con_scale,
+        ):
             pf = np.ones(len(Ucand))
             for m, (cm, cs) in zip(con_models, con_scale):
                 q = m.predict(Ucand)
                 pf *= probability_feasible(cm + cs * q["mean"], cs * q["std"])
+            if not has_feas:
+                return pf
+            p = obj_model.predict(Ucand)
+            ei = acq.expected_improvement(p["mean"], p["std"], best_s)
             return ei * pf
 
         cand = rng.random((2000, d))
@@ -90,7 +127,12 @@ def optimize_constrained(f, constraints, bounds, n_init: int = 6, n_iter: int = 
             {"iteration": it, "x": x, "y": float(y[-1]), "feasible": bool(np.all(C[-1] <= 0)), "efi": -best["fun"]}
         )
     feas = np.all(C <= 0, axis=1)
-    i = int(np.argmin(np.where(feas, y, np.inf))) if feas.any() else int(np.argmin(y))
+    if feas.any():
+        i = int(np.argmin(np.where(feas, y, np.inf)))
+    else:
+        # Least-infeasible fallback: minimise total positive constraint violation
+        violation = np.sum(np.maximum(C, 0.0), axis=1)
+        i = int(np.argmin(violation))
     return {
         "X": X,
         "y": y,
@@ -104,10 +146,12 @@ def optimize_constrained(f, constraints, bounds, n_init: int = 6, n_iter: int = 
 
 
 class LogTransform:
-    """Map a variable that lives on a log scale (concentrations, learning rates) to a uniform unit interval."""
+    """Map a positive variable that lives on a log scale (concentrations, learning rates) to [0, 1]."""
 
     def __init__(self, lo: float, hi: float):
-        self.lo, self.hi = np.log(lo), np.log(hi)
+        if lo <= 0 or hi <= lo:
+            raise ValueError(f"LogTransform requires 0 < lo < hi, got ({lo!r}, {hi!r})")
+        self.lo, self.hi = float(np.log(lo)), float(np.log(hi))
 
     def to_unit(self, x):
         return (np.log(x) - self.lo) / (self.hi - self.lo)

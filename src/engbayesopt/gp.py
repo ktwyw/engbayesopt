@@ -1,7 +1,8 @@
 """Gaussian-process regression: the posterior by Cholesky factorisation, the log marginal likelihood and
 its gradient with respect to the kernel hyperparameters and the noise, hyperparameter fitting by L-BFGS
-from several starts, prediction with and without observation noise, sampling from the prior and posterior,
-leave-one-out predictions, and a constant mean function. Everything the acquisition functions need.
+from several starts, prediction with and without observation noise, analytic spatial gradients of the
+posterior mean and standard deviation, sampling from the prior and posterior, leave-one-out predictions,
+and a constant mean function. Everything the acquisition functions need.
 
 >>> import numpy as np
 >>> from engbayesopt import gp, kernels as kn
@@ -22,8 +23,8 @@ from . import optim
 
 
 class GP:
-    """y = m + f(x) + e, f ~ GP(0, k), e ~ N(0, noise). `noise` is a variance; `fit_noise` learns it.
-    `mean` is 'zero', 'constant' (the sample mean, re-estimated) or a number."""
+    """y = m + f(x) + e, f ~ GP(0, k), e ~ N(0, noise). ``noise`` is a variance; ``fit_noise`` learns it.
+    ``mean`` is 'zero', 'constant' (the sample mean, re-estimated) or a number."""
 
     def __init__(
         self, kernel=None, noise: float = 1e-6, mean="constant", fit_noise: bool = True, noise_floor: float = 1e-10
@@ -139,26 +140,54 @@ class GP:
         return {"mean": mean, "var": var, "std": np.sqrt(var)}
 
     def predict_grad(self, x, eps: float = 1e-6) -> dict:
-        """Gradients of the posterior mean and std at a single point by central differences (used by the
-        acquisition optimiser)."""
-        x = np.asarray(x, float)
-        d = len(x)
-        gm, gs = np.empty(d), np.empty(d)
-        for j in range(d):
-            xp, xm = x.copy(), x.copy()
-            xp[j] += eps
-            xm[j] -= eps
-            pp, pm = self.predict(xp[None, :]), self.predict(xm[None, :])
-            gm[j] = (pp["mean"][0] - pm["mean"][0]) / (2 * eps)
-            gs[j] = (pp["std"][0] - pm["std"][0]) / (2 * eps)
-        return {"dmean": gm, "dstd": gs}
+        """Posterior mean, std, variance and their spatial gradients at a single point.
+
+        Uses analytic kernel gradients ``kernel.grad_x`` when available, falling back to central
+        differences for custom kernels that do not implement ``grad_x``.
+        """
+        x = np.asarray(x, float).ravel()
+        x2 = x[None, :]
+        try:
+            J = self.kernel.grad_x(x, self.X)  # shape (n, d): row i = d k(x, X_i) / d x
+            dk_diag = self.kernel.grad_diag_x(x)
+        except NotImplementedError:
+            p0 = self.predict(x2)
+            d = len(x)
+            gm, gs, gv = np.empty(d), np.empty(d), np.empty(d)
+            for j in range(d):
+                xp, xm = x.copy(), x.copy()
+                xp[j] += eps
+                xm[j] -= eps
+                pp, pm = self.predict(xp[None, :]), self.predict(xm[None, :])
+                gm[j] = (pp["mean"][0] - pm["mean"][0]) / (2 * eps)
+                gs[j] = (pp["std"][0] - pm["std"][0]) / (2 * eps)
+                gv[j] = (pp["var"][0] - pm["var"][0]) / (2 * eps)
+            return {
+                "mean": float(p0["mean"][0]),
+                "std": float(p0["std"][0]),
+                "var": float(p0["var"][0]),
+                "dmean": gm,
+                "dstd": gs,
+                "dvar": gv,
+            }
+        k_vec = self.kernel(self.X, x2)[:, 0]
+        mean = float(self.m0 + k_vec @ self.alpha)
+        w = np.linalg.solve(self.L, k_vec)
+        var = max(float(self.kernel.diag(x2)[0] - w @ w), 0.0)
+        std = math.sqrt(var)
+        Kinv_k = np.linalg.solve(self.L.T, w)
+        dmean = J.T @ self.alpha
+        dvar = dk_diag - 2.0 * (J.T @ Kinv_k)
+        dstd = dvar / (2.0 * std) if std > 1e-12 else np.zeros_like(dmean)
+        return {"mean": mean, "std": std, "var": var, "dmean": dmean, "dstd": dstd, "dvar": dvar}
 
     def sample(self, X_new, n: int = 1, rng=None, jitter: float = 1e-9) -> np.ndarray:
         """Draws from the posterior (or the prior if unfitted) at X_new, shape (n, len(X_new))."""
         rng = rng if rng is not None else np.random.default_rng(0)
         Xn = np.atleast_2d(np.asarray(X_new, float))
         if self.X is None:
-            mean, cov = np.zeros(len(Xn)), self.kernel(Xn, Xn)
+            m_prior = 0.0 if self.mean_mode in ("zero", "constant") else float(self.mean_mode)
+            mean, cov = np.full(len(Xn), m_prior), self.kernel(Xn, Xn)
         else:
             p = self.predict(Xn, full_cov=True)
             mean, cov = p["mean"], p["cov"]
@@ -166,7 +195,8 @@ class GP:
         return mean + (L @ rng.standard_normal((len(Xn), n))).T
 
     def loo(self) -> dict:
-        """Leave-one-out predictive means and variances without refitting (Rasmussen & Williams 5.4.2)."""
+        """Leave-one-out predictive means and variances without refitting (holding the mean offset m0 fixed;
+        Rasmussen & Williams 5.4.2)."""
         n = len(self.y)
         Kinv = np.linalg.solve(self.L.T, np.linalg.solve(self.L, np.eye(n)))
         diag = np.diag(Kinv)

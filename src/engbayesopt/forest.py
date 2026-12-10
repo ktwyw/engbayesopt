@@ -18,7 +18,8 @@ from . import acquisition as acq
 
 
 def _build(X, y, idx, min_leaf, max_depth, rng, depth, n_feat):
-    if len(idx) <= 2 * min_leaf or depth >= max_depth or np.ptp(y[idx]) == 0:
+    n = len(idx)
+    if n < 2 * min_leaf or depth >= max_depth or np.ptp(y[idx]) == 0:
         return {"leaf": float(y[idx].mean())}
     feats = rng.choice(X.shape[1], n_feat, replace=False)
     best = None
@@ -26,17 +27,34 @@ def _build(X, y, idx, min_leaf, max_depth, rng, depth, n_feat):
         v = X[idx, j]
         order = np.argsort(v)
         vs, ys = v[order], y[idx][order]
-        for k in range(min_leaf, len(idx) - min_leaf):
-            if vs[k] == vs[k - 1]:
-                continue
-            left, right = ys[:k], ys[k:]
-            sse = left.var() * len(left) + right.var() * len(right)
-            if best is None or sse < best[0]:
-                best = (sse, j, 0.5 * (vs[k] + vs[k - 1]))
+        # O(n) prefix sums for left/right sum of squared errors
+        csum = np.cumsum(ys)
+        csum2 = np.cumsum(ys * ys)
+        tot = csum[-1]
+        tot2 = csum2[-1]
+        ks = np.arange(min_leaf, n - min_leaf + 1)
+        valid = vs[ks] != vs[ks - 1]
+        if not np.any(valid):
+            continue
+        ks = ks[valid]
+        s_l = csum[ks - 1]
+        s2_l = csum2[ks - 1]
+        n_l = ks.astype(float)
+        n_r = (n - ks).astype(float)
+        s_r = tot - s_l
+        s2_r = tot2 - s2_l
+        sse_arr = np.maximum(s2_l - s_l * s_l / n_l, 0.0) + np.maximum(s2_r - s_r * s_r / n_r, 0.0)
+        m_idx = int(np.argmin(sse_arr))
+        sse = float(sse_arr[m_idx])
+        if best is None or sse < best[0]:
+            k_best = int(ks[m_idx])
+            best = (sse, int(j), float(0.5 * (vs[k_best] + vs[k_best - 1])))
     if best is None:
         return {"leaf": float(y[idx].mean())}
     _, j, thr = best
     li, ri = idx[X[idx, j] <= thr], idx[X[idx, j] > thr]
+    if len(li) == 0 or len(ri) == 0:
+        return {"leaf": float(y[idx].mean())}
     return {
         "feature": j,
         "threshold": thr,
@@ -57,7 +75,7 @@ class RandomForest:
 
     def fit(self, X, y, rng=None):
         rng = rng if rng is not None else np.random.default_rng(0)
-        X, y = np.asarray(X, float), np.asarray(y, float)
+        X, y = np.atleast_2d(np.asarray(X, float)), np.asarray(y, float)
         n, d = X.shape
         n_feat = self.max_features or max(1, int(np.ceil(d / 3)) if d > 2 else d)
         self.trees = []
@@ -70,7 +88,8 @@ class RandomForest:
     def predict(self, X_new) -> dict:
         Xn = np.atleast_2d(np.asarray(X_new, float))
         P = np.array([[_predict(t, x) for x in Xn] for t in self.trees])
-        return {"mean": P.mean(axis=0), "std": P.std(axis=0, ddof=1), "var": P.var(axis=0, ddof=1)}
+        ddof = 1 if len(self.trees) > 1 else 0
+        return {"mean": P.mean(axis=0), "std": P.std(axis=0, ddof=ddof), "var": P.var(axis=0, ddof=ddof)}
 
 
 def forest_bo(f, bounds, n_init: int = 10, n_iter: int = 30, rng=None, n_cand: int = 2000, **forest_kw) -> dict:

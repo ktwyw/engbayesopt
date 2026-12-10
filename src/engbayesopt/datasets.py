@@ -11,9 +11,9 @@ from importlib import resources
 
 INFO = {
     "reactor_initial.csv": "12-run Latin hypercube on the noisy reactor: the project's starting data (notebooks 05, 19).",
-    "materials_initial.csv": "15 syntheses with a phase-purity flag: constrained BO (notebook 13).",
-    "catalyst_pareto.csv": "25 catalyst runs with two objectives: multi-objective BO (notebook 14).",
-    "hyperparam_log.csv": "40 hyperparameter trials with a log-scaled axis and failures (notebook 16).",
+    "materials_initial.csv": "15 syntheses with a phase-purity flag: constrained BO (notebook 11).",
+    "catalyst_pareto.csv": "25 catalyst runs with two objectives: multi-objective BO (notebook 12).",
+    "hyperparam_log.csv": "40 hyperparameter trials with a log-scaled axis and failures (notebook 14).",
 }
 
 

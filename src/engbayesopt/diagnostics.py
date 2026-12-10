@@ -45,14 +45,16 @@ def calibration(mean, std, y_true, levels=(0.5, 0.8, 0.9, 0.95)) -> dict:
 
 
 def hyperparameter_sensitivity(model, U, acq_fn, log_scales=(-1.0, -0.5, 0.0, 0.5, 1.0)) -> dict:
-    """Recompute an acquisition over U with the kernel lengthscales multiplied by exp(s); report how much the
-    argmax moves - a measure of how fragile the next evaluation is to the hyperparameter estimate."""
+    """Recompute an acquisition over U with every kernel lengthscale multiplied by exp(s); report how much
+    the argmax moves - a measure of how fragile the next evaluation is to the hyperparameter estimate."""
     base = model.kernel.params.copy()
+    ls_idx = [j for j, name in enumerate(model.kernel.names) if "lengthscale" in name]
     out = []
     for s in log_scales:
         m = model.__class__(model.kernel.copy(), noise=model.noise, mean=model.mean_mode, fit_noise=False)
         p = base.copy()
-        p[: model.kernel.d] += s if hasattr(model.kernel, "d") else 0.0
+        for j in ls_idx:
+            p[j] += s
         m.kernel.params = p
         m.fit(model.X, model.y, optimize=False)
         a = acq_fn(m, U)

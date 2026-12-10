@@ -30,6 +30,7 @@ from engbayesopt import (
 from engbayesopt import benchmarks as bm
 from engbayesopt import gp as gpm
 from engbayesopt import kernels as kn
+from engbayesopt import special as sf
 
 RESULTS: list[tuple] = []
 
@@ -233,6 +234,32 @@ check(
     0,
     atol=1e-10,
 )
+# Analytic spatial gradients GP.predict_grad across kernel families
+_gx_pt = np.array([0.42, 0.67])
+_gx_max = 0.0
+for _k_test in (
+    kn.RBF([0.3, 0.6], 1.4),
+    kn.Matern(0.4, 1.1, 0.5),
+    kn.Matern([0.3, 0.5], 1.2, 1.5),
+    kn.Matern([0.35, 0.55], 1.3, 2.5),
+    kn.RationalQuadratic(0.4, 1.2, 0.9),
+    kn.Periodic(0.6, 1.1, 0.8),
+    kn.Linear(0.7, center=0.3),
+    kn.RBF(0.4, 0.8) * kn.Periodic(0.7, 1.0, 0.9) + kn.Linear(0.3),
+):
+    _mg = gpm.GP(_k_test, noise=0.02, fit_noise=False).fit(X, y, optimize=False)
+    _pg = _mg.predict_grad(_gx_pt)
+    _fd_m = optim.finite_difference_grad(lambda z, _m=_mg: float(_m.predict(z[None, :])["mean"][0]), _gx_pt)
+    _fd_s = optim.finite_difference_grad(lambda z, _m=_mg: float(_m.predict(z[None, :])["std"][0]), _gx_pt)
+    _gx_max = max(_gx_max, maxerr(_pg["dmean"], _fd_m), maxerr(_pg["dstd"], _fd_s))
+check(
+    S,
+    "analytic spatial gradients predict_grad (mean and std across all kernels)",
+    "central differences",
+    _gx_max,
+    0,
+    atol=1e-7,
+)
 
 # ------------------------------------------------------------------ optimisers
 S = "Optimisers"
@@ -261,7 +288,7 @@ check(
         ).x,
     ),
     0,
-    atol=5e-3,
+    atol=1e-6,
 )
 nm = optim.nelder_mead(lambda x: rb(x)[0], np.array([-1.2, 1.0]))
 check(S, "Nelder-Mead minimises Rosenbrock", "scipy Nelder-Mead", maxerr(nm["x"], [1, 1]), 0, atol=1e-4)
@@ -314,16 +341,57 @@ check(
     ),
     1,
 )
+check(
+    S,
+    "log_norm_cdf and mills_ratio agree with SciPy in the far left tail (z = -15)",
+    "scipy.stats.norm",
+    max(
+        abs(sf.log_norm_cdf(-15.0) - float(stats.norm.logcdf(-15.0))),
+        abs(sf.mills_ratio(-15.0) - float(stats.norm.pdf(-15.0) / stats.norm.cdf(-15.0))),
+    ),
+    0,
+    atol=1e-11,
+)
 mm = gpm.GP(kn.RBF(0.2), noise=1e-4, fit_noise=False).fit(Xg, yg, optimize=False)
-x0 = np.array([0.33])
+x0 = np.array([0.78])
 pg = mm.predict_grad(x0)
-pp0 = mm.predict(x0[None, :])
-gei = acq.ei_grad(pp0["mean"][0], pp0["std"][0], pg["dmean"], pg["dstd"], best=-0.9)
-fd = optim.finite_difference_grad(
+ei0 = float(acq.expected_improvement(np.array([pg["mean"]]), np.array([pg["std"]]), best=-0.9)[0])
+gei = acq.ei_grad(pg["mean"], pg["std"], pg["dmean"], pg["dstd"], best=-0.9)
+fd_ei = optim.finite_difference_grad(
     lambda u: float(acq.expected_improvement(mm.predict(u[None, :])["mean"], mm.predict(u[None, :])["std"], -0.9)[0]),
     x0,
 )
-check(S, "gradient of EI through the GP", "central differences", maxerr(gei, fd), 0, atol=1e-5)
+check(
+    S,
+    "gradient of EI through the GP (at a non-degenerate point with EI > 0.01)",
+    "central differences",
+    maxerr(gei, fd_ei) if (ei0 > 0.01 and abs(gei[0]) > 0.05) else 1.0,
+    0,
+    atol=1e-5,
+)
+x0_pi = np.array([0.68])
+pg_pi = mm.predict_grad(x0_pi)
+gpi = acq.pi_grad(pg_pi["mean"], pg_pi["std"], pg_pi["dmean"], pg_pi["dstd"], best=-0.9)
+fd_pi = optim.finite_difference_grad(
+    lambda u: float(
+        acq.probability_of_improvement(mm.predict(u[None, :])["mean"], mm.predict(u[None, :])["std"], -0.9)[0]
+    ),
+    x0_pi,
+)
+check(
+    S,
+    "gradient of PI through the GP (at a non-degenerate point)",
+    "central differences",
+    maxerr(gpi, fd_pi) if abs(gpi[0]) > 0.05 else 1.0,
+    0,
+    atol=1e-5,
+)
+glcb = acq.lcb_grad(pg["dmean"], pg["dstd"], beta=2.0)
+fd_lcb = optim.finite_difference_grad(
+    lambda u: float(acq.lower_confidence_bound(mm.predict(u[None, :])["mean"], mm.predict(u[None, :])["std"], 2.0)[0]),
+    x0,
+)
+check(S, "gradient of LCB through the GP", "central differences", maxerr(glcb, fd_lcb), 0, atol=1e-5)
 check(
     S,
     "UCB beta schedule (Srinivas) at t = 10, d = 2, delta = 0.1",
@@ -341,21 +409,23 @@ check(
     float(abs(int(np.bincount(ts).argmax()) - int(np.argmin(mm.predict(cand)["mean"]))) <= 3),
     1,
 )
-q1 = acq.q_ei_mc(mm, cand[[20]], best=-0.9, rng=R(5), n_mc=20000)
+q1 = acq.q_ei_mc(mm, cand[[38]], best=-0.9, rng=R(5), n_mc=20000)
+ei_q1 = float(acq.expected_improvement(mm.predict(cand[[38]])["mean"], mm.predict(cand[[38]])["std"], -0.9)[0])
 check(
     S,
-    "q-EI by Monte Carlo for a batch of one equals EI",
+    "q-EI by Monte Carlo for a batch of one equals EI (non-zero EI > 0.01)",
     "consistency",
-    q1,
-    float(acq.expected_improvement(mm.predict(cand[[20]])["mean"], mm.predict(cand[[20]])["std"], -0.9)[0]),
+    q1 if ei_q1 > 0.01 else -1.0,
+    ei_q1,
     rtol=0.05,
 )
-q2 = acq.q_ei_mc(mm, cand[[20, 21]], best=-0.9, rng=R(5), n_mc=5000)
+q2 = acq.q_ei_mc(mm, cand[[38, 39]], best=-0.9, rng=R(5), n_mc=20000)
+ei_q2 = float(acq.expected_improvement(mm.predict(cand[[39]])["mean"], mm.predict(cand[[39]])["std"], -0.9)[0])
 check(
     S,
-    "q-EI of two nearby points is at least the EI of either (and less than their sum)",
+    "q-EI of two nearby points is at least max(EI_1, EI_2) and at most EI_1 + EI_2",
     "theory",
-    float(q2 >= 0.95 * q1 and q2 <= 1.3 * q1 + 0.05),
+    float(q2 >= 0.95 * max(ei_q1, ei_q2) and q2 <= 1.05 * (ei_q1 + ei_q2) and q1 > 0.01),
     1,
 )
 kg = acq.knowledge_gradient_discrete(mm, cand, cand[20], rng=R(6))
@@ -424,7 +494,7 @@ check(
     float(max(bo_) <= min(rs_) + 0.05),
     1,
 )
-rl = bayesopt.optimize(b["f"], b["bounds"], 5, 25, R(11), kind="lcb", beta=2.0)
+rl = bayesopt.optimize(b["f"], b["bounds"], 5, 20, R(11), kind="lcb", beta=2.0)
 check(S, "LCB-BO also converges on Branin (regret < 0.1)", "benchmark", float(rl["best_y"] - b["fmin"]), 0, atol=0.1)
 rp = bayesopt.optimize(b["f"], b["bounds"], 5, 25, R(12), kind="pi", xi=0.05)
 check(
@@ -493,6 +563,12 @@ cm = [baselines.cma_es(bm.sphere, bm.CATALOG["sphere3"]["bounds"], 200, R(18 + k
 check(
     S, "CMA-ES-lite minimises the sphere to < 0.05 in 200 evaluations (3 seeds)", "benchmark", float(max(cm) < 0.05), 1
 )
+_cf = bm.counted(bm.sphere)
+baselines.cma_es(_cf, bm.CATALOG["sphere3"]["bounds"], 25, R(19))
+check(S, "CMA-ES-lite strictly respects n_evals calls to f (25)", "budget", float(_cf.count), 25.0)
+_nmf = bm.counted(b["f"])
+baselines.nelder_mead(_nmf, b["bounds"], rng=R(17), max_evals=60, n_restarts=3)
+check(S, "restarted Nelder-Mead strictly respects max_evals (60)", "budget", float(_nmf.count <= 60), 1)
 check(
     S,
     "grid search 10 x 10 on Branin",
@@ -543,6 +619,16 @@ check(
     0.5,
     atol=1e-12,
 )
+rc_inf = constraints.optimize_constrained(
+    b["f"], [lambda x: (x[0] - 3.0) ** 2 + (x[1] - 2.5) ** 2 - 4.0], b["bounds"], 6, 16, R(21)
+)
+check(
+    S,
+    "infeasible-start constrained BO locates the feasible region via pure PF (Gardner et al. 2014)",
+    "Gardner et al. (2014)",
+    float(rc_inf["feasible"].any()),
+    1,
+)
 
 # ------------------------------------------------------------------ multi-objective
 S = "Multi-objective optimisation"
@@ -569,9 +655,9 @@ check(
 check(
     S,
     "hypervolume of the ZDT1 front with ref (1, 1)",
-    "integral of 1 - (1 - sqrt f1) = 1 - 1/3... = 2/3 - 1/2 ... computed",
+    "exact integral 2/3",
     multiobjective.hypervolume_2d(multiobjective.zdt1_front(2000), [1.0, 1.0]),
-    float(1 - integrate.quad(lambda t: 1 - math.sqrt(t), 0, 1)[0]),
+    2.0 / 3.0,
     atol=2e-3,
 )
 pg_ = multiobjective.parego(multiobjective.zdt1, [(0, 1)] * 3, 2, 6, 20, R(22))
@@ -583,6 +669,14 @@ check(
     1,
 )
 check(S, "ParEGO: the Pareto set has several points", "progress", float(pg_["pareto"].sum() >= 4), 1)
+pg_cat = multiobjective.parego(models.catalyst, models.CATALYST_BOUNDS, 2, 6, 14, R(22))
+check(
+    S,
+    "ParEGO with negative objectives (catalyst): default reference strictly dominates all points and HV grows",
+    "sign-safe reference",
+    float(np.all(pg_cat["ref"] > pg_cat["Y"].max(axis=0)) and pg_cat["hv_history"][-1] > pg_cat["hv_history"][0]),
+    1,
+)
 check(
     S,
     "Chebyshev scalarisation with weights (1, 0) reduces to the first objective (plus rho term)",
@@ -619,9 +713,9 @@ check(
 )
 check(
     S,
-    "... using both fidelities",
-    "strategy",
-    float({"low", "high"} <= {h["fidelity"].split(" ")[0] for h in rmf["history"]}),
+    "... using both fidelities and staying strictly within budget (spent <= 70)",
+    "strategy & budget",
+    float({"low", "high"} <= {h["fidelity"].split(" ")[0] for h in rmf["history"]} and rmf["spent"] <= 70.0),
     1,
 )
 
@@ -657,6 +751,21 @@ sens = diagnostics.hyperparameter_sensitivity(
     lambda m_, U_: acq.expected_improvement(m_.predict(U_)["mean"], m_.predict(U_)["std"], float(yc.min())),
 )
 check(S, "hyperparameter sensitivity returns one argmax per scale", "definition", len(sens["argmax"]), 5)
+m_rq = gpm.GP(kn.RationalQuadratic(0.3, 1.0, 1.0) + kn.Linear(0.2), noise=0.01, fit_noise=False).fit(
+    Xc[:20], yc[:20], optimize=False
+)
+sens_rq = diagnostics.hyperparameter_sensitivity(
+    m_rq,
+    Xtt[:50],
+    lambda m_, U_: acq.expected_improvement(m_.predict(U_)["mean"], m_.predict(U_)["std"], float(yc[:20].min())),
+)
+check(
+    S,
+    "hyperparameter sensitivity works on composite kernels (RationalQuadratic + Linear)",
+    "generalisation",
+    len(sens_rq["argmax"]),
+    5,
+)
 rf = forest.RandomForest(n_trees=30, min_leaf=3).fit(Xc, yc, R(27))
 check(
     S,

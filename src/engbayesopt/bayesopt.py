@@ -1,6 +1,7 @@
-"""The Bayesian-optimisation loop: initial design, GP fit (with standardised targets), acquisition
-maximisation by multi-start L-BFGS on the unit cube, optional batches, stopping rules, and a full history
-for diagnostics. Minimises f over a box.
+"""The Bayesian-optimisation loop: initial design, GP fit (with standardised targets and unit-cube
+hyperparameter bounds), acquisition maximisation by multi-start L-BFGS with analytic GP/acquisition
+gradients on the unit cube, optional batches, stopping rules, and a full history for diagnostics.
+Minimises f over a box.
 
 >>> import numpy as np
 >>> from engbayesopt import bayesopt, benchmarks as bm
@@ -10,6 +11,8 @@ True
 """
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 
@@ -30,12 +33,35 @@ def initial_design(n: int, d: int, rng, kind: str = "lhs") -> np.ndarray:
     return X
 
 
-def fit_model(U, y, kernel=None, noise: float = 1e-4, fit_noise: bool = True, rng=None, n_starts: int = 4) -> tuple:
+def _unit_cube_bounds(kernel, fit_noise: bool, noise_floor: float) -> list[tuple[float, float]]:
+    """Principled log-hyperparameter bounds for unit-cube inputs [0, 1]^d and standardised targets.
+
+    Keeping lengthscales in [0.05, 3.0] and signal variance in [0.05, 20.0] prevents small-N marginal-
+    likelihood collapse into zero-lengthscale spikes or infinite-lengthscale vertical stripes while
+    leaving enough headroom above 2.0 for ARD to mark inert dimensions clearly.
+    """
+    bounds = []
+    for name in kernel.names:
+        if "lengthscale" in name:
+            bounds.append((math.log(0.05), math.log(3.0)))
+        elif "variance" in name:
+            bounds.append((math.log(0.05), math.log(20.0)))
+        else:
+            bounds.append((-4.0, 4.0))
+    if fit_noise:
+        bounds.append((math.log(noise_floor), math.log(2.0)))
+    return bounds
+
+
+def fit_model(
+    U, y, kernel=None, noise: float = 1e-4, fit_noise: bool = True, rng=None, n_starts: int = 4, bounds=None
+) -> tuple:
     """Fit a GP on the unit-cube inputs with standardised targets; returns (model, mean, sd of y)."""
     ys, mu, sd = gpm.standardize_y(y)
     k = kernel.copy() if kernel is not None else kn.Matern(np.full(U.shape[1], 0.3), 1.0, 2.5)
     m = gpm.GP(k, noise=noise, mean="constant", fit_noise=fit_noise)
-    m.fit(U, ys, n_starts=n_starts, rng=rng)
+    fit_bounds = _unit_cube_bounds(k, fit_noise, m.noise_floor) if bounds is None else bounds
+    m.fit(U, ys, n_starts=n_starts, rng=rng, bounds=fit_bounds)
     return m, mu, sd
 
 
@@ -65,28 +91,45 @@ def maximize_acquisition(
     pending=None,
     lipschitz=None,
 ) -> dict:
-    """Random candidates, then L-BFGS (with finite-difference gradients through the GP) from the best few."""
+    """Random candidates, then multi-start L-BFGS (with analytic GP/acquisition gradients) from the best few."""
     U = rng.random((n_random, d))
     vals = _acq_values(model, U, kind, best_s, beta, xi, rng)
-    if pending is not None and len(pending):
+    has_pending = pending is not None and len(pending) > 0
+    if has_pending:
         L = lipschitz if lipschitz is not None else acq.estimate_lipschitz(model, [(0, 1)] * d, rng)
-        vals = vals * np.array([acq.local_penalizer(pending, u, L, model) for u in U])
+        vals = vals * np.array([acq.local_penalizer(pending, u, L, model, best=best_s) for u in U])
     order = np.argsort(-vals)[:n_starts]
 
-    def negacq(u):
-        v = _acq_values(model, u[None, :], kind, best_s, beta, xi, rng)[0]
-        if pending is not None and len(pending):
-            v *= acq.local_penalizer(pending, u, L, model)
-        return -float(v)
+    def negacq_and_grad(u):
+        if has_pending:
+            def f_pen(z):
+                v = _acq_values(model, z[None, :], kind, best_s, beta, xi, rng)[0]
+                return -float(v * acq.local_penalizer(pending, z, L, model, best=best_s))
+
+            return f_pen(u), optim.finite_difference_grad(f_pen, u, 1e-5)
+
+        pg = model.predict_grad(u)
+        mu_u, sd_u = pg["mean"], pg["std"]
+        if kind == "ei":
+            val = float(acq.expected_improvement(np.array([mu_u]), np.array([sd_u]), best_s, xi)[0])
+            grad = acq.ei_grad(mu_u, sd_u, pg["dmean"], pg["dstd"], best_s, xi)
+            return -val, -grad
+        if kind == "pi":
+            val = float(acq.probability_of_improvement(np.array([mu_u]), np.array([sd_u]), best_s, xi)[0])
+            grad = acq.pi_grad(mu_u, sd_u, pg["dmean"], pg["dstd"], best_s, xi)
+            return -val, -grad
+        if kind == "lcb":
+            val = float(acq.lower_confidence_bound(mu_u, sd_u, beta))
+            grad = acq.lcb_grad(pg["dmean"], pg["dstd"], beta)
+            return val, grad
+        raise ValueError(kind)
 
     best = None
     for i in order:
         if kind == "mes":
-            r = {"x": U[i], "fun": -vals[i]}
+            r = {"x": U[i], "fun": -float(vals[i])}
         else:
-            r = optim.lbfgs(
-                lambda u: (negacq(u), optim.finite_difference_grad(negacq, u, 1e-5)), U[i], [(0, 1)] * d, max_iter=50
-            )
+            r = optim.lbfgs(negacq_and_grad, U[i], [(0, 1)] * d, max_iter=50)
         if best is None or r["fun"] < best["fun"]:
             best = r
     return {"x": best["x"], "value": -best["fun"], "candidates": U, "candidate_values": vals}
@@ -112,16 +155,18 @@ def optimize(
     stop_tol: float | None = None,
     refit_every: int = 1,
 ) -> dict:
-    """Minimise f over `bounds`. Returns the history (X, y in original units), the best point, the regret
-    per iteration if f has a known minimum (pass it via callback), and the final model."""
+    """Minimise f over ``bounds``. Returns the history (X, y in original units), the best point, and the
+    final model."""
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
     if X0 is None:
         U = initial_design(n_init, d, rng)
         y = np.array([f(bm.from_unit(u, bounds)) for u in U])
+        n_init_actual = n_init
     else:
         U = bm.to_unit(np.atleast_2d(X0), bounds)
         y = np.asarray(y0, float)
+        n_init_actual = len(y)
     history = {"acq_value": [], "best_y": [], "x_new": []}
     model = None
     it = 0
@@ -132,15 +177,19 @@ def optimize(
             model.fit(U, (y - mu) / sd, optimize=False)
         best_s = acq.noisy_ei_incumbent(model) if noisy else float(np.min((y - mu) / sd))
         pending = []
+        stopped = False
         for _b in range(batch):
             res = maximize_acquisition(
                 model, d, rng, kind, best_s, beta, xi, pending=np.array(pending) if pending else None
             )
-            pending.append(res["x"])
-            if stop_tol is not None and kind == "ei" and res["value"] * sd < stop_tol:
-                it = n_iter
+            acq_logged = res["value"] * sd if kind == "ei" else res["value"]
+            if stop_tol is not None and kind == "ei" and acq_logged < stop_tol:
+                stopped = True
                 break
-            history["acq_value"].append(res["value"] * sd)
+            pending.append(res["x"])
+            history["acq_value"].append(float(acq_logged))
+        if not pending:
+            break
         new_y = np.array([f(bm.from_unit(u, bounds)) for u in pending])
         U = np.vstack([U, pending])
         y = np.r_[y, new_y]
@@ -148,6 +197,8 @@ def optimize(
         history["best_y"].append(float(np.min(y)))
         if callback is not None:
             callback(it, bm.from_unit(U, bounds), y, model)
+        if stopped:
+            break
         it += 1
     model, mu, sd = fit_model(U, y, kernel, noise, fit_noise, rng)
     i = int(np.argmin(y))
@@ -161,7 +212,7 @@ def optimize(
         "y_mean": mu,
         "y_sd": sd,
         "history": history,
-        "n_init": n_init,
+        "n_init": n_init_actual,
         "bounds": bounds,
     }
 

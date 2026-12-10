@@ -1,7 +1,7 @@
 """Acquisition functions for minimisation on a fitted GP, as functions of (mean, std) with their
-gradients where closed forms exist, plus the sampling-based ones (Thompson, max-value, batch).
+analytic gradients where closed forms exist, plus the sampling-based ones (Thompson, max-value, batch).
 
-All functions assume MINIMISATION of the objective; use -y for maximisation. `best` is the incumbent value
+All functions assume MINIMISATION of the objective; use -y for maximisation. ``best`` is the incumbent value
 (the smallest observed y, or the smallest posterior mean for noisy problems).
 
 >>> import numpy as np
@@ -16,11 +16,12 @@ import math
 
 import numpy as np
 
-from .special import norm_cdf, norm_pdf, norm_ppf
+from .special import log_norm_cdf, mills_ratio, norm_cdf, norm_pdf, norm_ppf
 
 
 def expected_improvement(mean, std, best: float, xi: float = 0.0) -> np.ndarray:
-    """EI(x) = (best - xi - mu) Phi(z) + sigma phi(z), z = (best - xi - mu)/sigma; zero where sigma = 0."""
+    """EI(x) = (best - xi - mu) Phi(z) + sigma phi(z), z = (best - xi - mu)/sigma;
+    equals max(best - xi - mu, 0) where sigma = 0."""
     mean, std = np.asarray(mean, float), np.asarray(std, float)
     with np.errstate(divide="ignore", invalid="ignore"):
         imp = best - xi - mean
@@ -44,14 +45,36 @@ def probability_of_improvement(mean, std, best: float, xi: float = 0.0) -> np.nd
     return norm_cdf(z)
 
 
+def pi_grad(mean, std, dmean, dstd, best: float, xi: float = 0.0) -> np.ndarray:
+    """Gradient of PI at one point from the gradients of mean and std: dPI = -(phi(z)/sigma)(dmu + z dsigma)."""
+    if std <= 0:
+        return np.zeros_like(dmean)
+    z = (best - xi - mean) / std
+    return -(norm_pdf(z) / std) * (dmean + z * dstd)
+
+
 def lower_confidence_bound(mean, std, beta: float = 2.0) -> np.ndarray:
-    """LCB = mu - beta sigma (minimise it); beta trades exploration for exploitation."""
+    """LCB = mu - beta * sigma (minimise it); ``beta`` is the exploration multiplier on sigma."""
     return np.asarray(mean, float) - beta * np.asarray(std, float)
 
 
+def lcb_grad(dmean, dstd, beta: float = 2.0) -> np.ndarray:
+    """Gradient of LCB = mu - beta * sigma with respect to x."""
+    return np.asarray(dmean, float) - beta * np.asarray(dstd, float)
+
+
 def ucb_beta(t: int, d: int, delta: float = 0.1) -> float:
-    """Srinivas et al. (2010) schedule beta_t = 2 log(d t^2 pi^2 / (6 delta)), often scaled down in practice."""
+    """Srinivas et al. (2010) schedule beta_t = 2 log(d t^2 pi^2 / (6 delta)).
+
+    Note that GP-UCB / GP-LCB multiplies sigma by ``sqrt(beta_t)`` (use ``ucb_sqrt_beta`` to pass
+    directly as ``beta`` to ``lower_confidence_bound``); in practice the factor is often scaled down.
+    """
     return 2 * math.log(d * t**2 * math.pi**2 / (6 * delta))
+
+
+def ucb_sqrt_beta(t: int, d: int, delta: float = 0.1) -> float:
+    """Square root of the Srinivas et al. (2010) schedule, sqrt(beta_t), for ``lower_confidence_bound``."""
+    return math.sqrt(max(ucb_beta(t, d, delta), 0.0))
 
 
 def noisy_ei_incumbent(model) -> float:
@@ -68,8 +91,9 @@ def thompson_sample(model, X_cand, rng) -> int:
 def max_value_entropy_lite(model, X_cand, rng, n_samples: int = 20) -> np.ndarray:
     """A lightweight max-value entropy search (Wang & Jegelka 2017): sample optimal values y* from Thompson
     draws over the candidates and score each candidate by the expected information about y*:
-    alpha(x) = mean over y* of [ gamma phi(gamma)/(2 Phi(gamma)) - log Phi(gamma) ], gamma = (y* - mu)/sigma
-    (minimisation form). Larger is better."""
+    alpha(x) = mean over y* of [ gamma phi(gamma)/(2 Phi(gamma)) - log Phi(gamma) ], with
+    gamma = (mu - y*)/sigma (minimisation form, using exact asymptotic Mills-ratio cancellation for
+    large negative gamma). Larger is better."""
     p = model.predict(X_cand)
     mu, sd = p["mean"], np.maximum(p["std"], 1e-9)
     F = model.sample(X_cand, n_samples, rng)
@@ -77,9 +101,8 @@ def max_value_entropy_lite(model, X_cand, rng, n_samples: int = 20) -> np.ndarra
     out = np.zeros(len(X_cand))
     for ys in ystars:
         gamma = (mu - ys) / sd  # minimisation: how far above the sampled optimum
-        Phi = np.maximum(norm_cdf(gamma), 1e-12)
-        out += gamma * norm_pdf(gamma) / (2 * Phi) - np.log(Phi)
-    return out / n_samples
+        out += 0.5 * gamma * mills_ratio(gamma) - log_norm_cdf(gamma)
+    return np.maximum(out / n_samples, 0.0)
 
 
 def knowledge_gradient_discrete(model, X_cand, x, rng=None, n_fantasy: int = 16) -> float:
@@ -89,19 +112,21 @@ def knowledge_gradient_discrete(model, X_cand, x, rng=None, n_fantasy: int = 16)
 
     nodes, weights = hermegauss(n_fantasy)
     weights = weights / weights.sum()
-    p0 = model.predict(X_cand)
+    Xc = np.atleast_2d(np.asarray(X_cand, float))
+    x2 = np.atleast_2d(np.asarray(x, float))
+    p0 = model.predict(Xc)
     current = float(np.min(p0["mean"]))
-    px = model.predict(np.atleast_2d(x), include_noise=True)
+    px = model.predict(x2, include_noise=True)
     mu_x, sd_x = float(px["mean"][0]), float(px["std"][0])
-    # posterior covariance between candidates and x
-    Xn = np.vstack([X_cand, np.atleast_2d(x)])
-    pc = model.predict(Xn, full_cov=True)
-    cov_cx = pc["cov"][:-1, -1]
-    # after observing y at x, the candidate means move by cov_cx / (var_x + noise) * (y - mu_x)
+    # O(M) posterior cross-covariance between X_cand and x: k(Xc, x) - v_c^T v_x
+    vc = np.linalg.solve(model.L, model.kernel(model.X, Xc))
+    vx = np.linalg.solve(model.L, model.kernel(model.X, x2))
+    cov_cx = model.kernel(Xc, x2)[:, 0] - (vc.T @ vx)[:, 0]
     gain = 0.0
+    denom = max(sd_x**2, 1e-12)
     for z, w in zip(nodes, weights):
         y = mu_x + sd_x * z
-        new_means = p0["mean"] + cov_cx / max(sd_x**2, 1e-12) * (y - mu_x)
+        new_means = p0["mean"] + cov_cx / denom * (y - mu_x)
         gain += w * (current - float(np.min(new_means)))
     return float(gain)
 
@@ -112,25 +137,29 @@ def q_ei_mc(model, X_batch, best: float, rng, n_mc: int = 512) -> float:
     return float(np.mean(np.maximum(best - F.min(axis=1), 0.0)))
 
 
-def local_penalizer(X_batch, x, lipschitz: float, model) -> float:
+def local_penalizer(X_batch, x, lipschitz: float, model, best: float | None = None) -> float:
     """Local penalisation (Gonzalez et al. 2016): multiply the acquisition at x by the product over
-    pending points of Phi((||x - x_j|| L - r_j)/..., approximated by a soft radius around each pending point."""
+    pending points of Phi((||x - x_j|| - r_j) / s_j) where r_j = (mu_j - M) / L and s_j = sigma_j / L."""
     if len(X_batch) == 0:
         return 1.0
-    p = model.predict(np.atleast_2d(X_batch))
-    best = float(np.min(model.y))
+    Xb = np.atleast_2d(np.asarray(X_batch, float))
+    p = model.predict(Xb)
+    M = float(np.min(model.y)) if best is None else float(best)
+    M = min(M, float(np.min(p["mean"])))
+    L_eff = max(float(lipschitz), 1e-9)
+    xv = np.asarray(x, float)
     pen = 1.0
-    for xj, mj, sj in zip(np.atleast_2d(X_batch), p["mean"], p["std"]):
-        r = max(mj - best, 0.0) / max(lipschitz, 1e-9)
-        s = sj / max(lipschitz, 1e-9)
-        pen *= norm_cdf((np.linalg.norm(np.asarray(x) - xj) - r) / max(s, 1e-9))
+    for xj, mj, sj in zip(Xb, p["mean"], p["std"]):
+        r = max(mj - M, 0.0) / L_eff
+        s = sj / L_eff
+        pen *= norm_cdf((np.linalg.norm(xv - xj) - r) / max(s, 1e-9))
     return float(pen)
 
 
 def estimate_lipschitz(model, bounds, rng, n: int = 500) -> float:
-    """Max norm of the posterior-mean gradient over random points, as a Lipschitz constant estimate."""
+    """Max norm of the posterior-mean gradient over ``n`` random points, as a Lipschitz constant estimate."""
     pts = np.column_stack([rng.uniform(lo, hi, n) for lo, hi in bounds])
-    return float(max(np.linalg.norm(model.predict_grad(x)["dmean"]) for x in pts[: min(n, 100)]))
+    return float(max(np.linalg.norm(model.predict_grad(x)["dmean"]) for x in pts))
 
 
 def expected_improvement_quantile(mean, std, best: float, q: float = 0.5) -> np.ndarray:
