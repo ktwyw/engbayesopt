@@ -5,6 +5,7 @@
 **A validated pure-NumPy library, black-box engineering problems, and a 20-notebook course with 60 worked solutions.**
 
 [![tests](https://github.com/ktwyw/engbayesopt/actions/workflows/tests.yml/badge.svg)](https://github.com/ktwyw/engbayesopt/actions/workflows/tests.yml)
+[![book](https://github.com/ktwyw/engbayesopt/actions/workflows/book.yml/badge.svg)](https://ktwyw.github.io/engbayesopt/)
 [![validation](https://img.shields.io/badge/validation-122%2F122%20checks-brightgreen)](docs/VALIDATION.md)
 [![executed notebooks](https://img.shields.io/badge/executed%20notebooks-40-orange)](notebooks/README.md)
 [![python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)](pyproject.toml)
@@ -85,7 +86,8 @@ rec = bayesopt.recommend(r)                   # point of lowest posterior mean, 
 
 Twenty executed notebooks, each with learning objectives, an "Inside the algorithm" verification cell, and
 three exercises (60 in total); every exercise has a worked solution in [`solutions/`](solutions/README.md).
-Every notebook launches directly in Google Colab.
+Read all 40 executed notebooks directly on the [live Jupyter Book site](https://ktwyw.github.io/engbayesopt/)
+or launch any notebook in Google Colab.
 
 | # | Notebook | What it establishes | Solutions | Colab |
 |---|---|---|:-:|:-:|
@@ -126,6 +128,7 @@ The theory behind each method, with primary literature references, is in [`docs/
 pip install "engbayesopt @ git+https://github.com/ktwyw/engbayesopt"
 pip install "engbayesopt[notebooks] @ git+https://github.com/ktwyw/engbayesopt"     # with SciPy, Matplotlib, pandas, scikit-learn, JupyterLab
 git clone https://github.com/ktwyw/engbayesopt && cd engbayesopt && pip install -e ".[dev]"   # development & test suite
+pip install -e ".[book]" && jupyter-book build --html                                          # build the MyST HTML book locally
 ```
 
 ## Validation at a glance

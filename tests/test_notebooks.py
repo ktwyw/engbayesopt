@@ -120,7 +120,14 @@ def test_readme_links_gallery_images_and_affiliation():
     """README, sub-READMEs, CITATION.cff, and gallery visuals are consistent and complete."""
     link_re = re.compile(r"(?:!\[[^\]]*\]|\[[^\]]*\])\(([^)#]+)(?:#[^)]*)?\)")
     img_re = re.compile(r'<img\s+[^>]*src="([^"]+)"')
-    for doc_rel in ("README.md", "notebooks/README.md", "solutions/README.md", "docs/THEORY.md", "DATA_LICENSE.md"):
+    for doc_rel in (
+        "README.md",
+        "notebooks/README.md",
+        "solutions/README.md",
+        "docs/intro.md",
+        "docs/THEORY.md",
+        "DATA_LICENSE.md",
+    ):
         doc = ROOT / doc_rel
         assert doc.is_file(), f"Missing {doc_rel}"
         text = doc.read_text(encoding="utf-8")
@@ -146,8 +153,22 @@ def test_readme_links_gallery_images_and_affiliation():
         p = img_dir / fname
         assert p.is_file() and p.stat().st_size > 2000, f"Missing or tiny visual asset {fname}"
 
+    # Verify myst.yml TOC integrity (all 40 notebooks + intro, theory, validation)
+    myst_path = ROOT / "myst.yml"
+    assert myst_path.is_file(), "Missing myst.yml"
+    myst_text = myst_path.read_text(encoding="utf-8")
+    toc_files = re.findall(r"^\s*-\s+file:\s+(\S+)", myst_text, re.M)
+    for rel in toc_files:
+        assert (ROOT / rel).is_file(), f"myst.yml TOC references missing file {rel!r}"
+    expected_toc = {p.relative_to(ROOT).as_posix() for p in _all_notebook_paths()} | {
+        "docs/intro.md",
+        "docs/THEORY.md",
+        "docs/VALIDATION.md",
+    }
+    assert expected_toc.issubset(set(toc_files)), f"myst.yml TOC missing: {sorted(expected_toc - set(toc_files))}"
+
     # Verify NU School of Engineering affiliation consistency
-    for meta_rel in ("README.md", "CITATION.cff"):
+    for meta_rel in ("README.md", "CITATION.cff", "myst.yml", "docs/intro.md"):
         text = (ROOT / meta_rel).read_text(encoding="utf-8")
         assert "School of Engineering, Nazarbayev University" in text, f"{meta_rel}: missing NU School of Engineering"
         assert "School of Engineering and Digital Sciences" not in text, f"{meta_rel}: outdated school name"
@@ -171,7 +192,8 @@ def test_markdown_math_and_fence_hygiene():
                 n_dollar = cleaned.count("$")
                 assert n_dollar % 2 == 0, f"{label}: unmatched '$' in prose: {prose!r}"
 
-    check_text("README.md", (ROOT / "README.md").read_text(encoding="utf-8"))
+    for md_rel in ("README.md", "docs/intro.md"):
+        check_text(md_rel, (ROOT / md_rel).read_text(encoding="utf-8"))
     for path in _all_notebook_paths():
         nb = nbformat.read(path, as_version=4)
         for i, cell in enumerate(nb.cells):

@@ -42,6 +42,7 @@ dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
 notebooks = ["scipy>=1.11", "matplotlib>=3.7", "pandas>=1.5", "scikit-learn>=1.3", "jupyterlab>=4"]
+book = ["jupyter-book>=2.0"]
 dev = [
     "scipy>=1.11",
     "scikit-learn>=1.3",
@@ -58,6 +59,7 @@ dev = [
 
 [project.urls]
 Homepage = "https://github.com/ktwyw/engbayesopt"
+Book = "https://ktwyw.github.io/engbayesopt/"
 Issues = "https://github.com/ktwyw/engbayesopt/issues"
 Validation = "https://github.com/ktwyw/engbayesopt/blob/main/docs/VALIDATION.md"
 

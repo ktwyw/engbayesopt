@@ -4,6 +4,8 @@ include README.md
 include CHANGELOG.md
 include CITATION.cff
 include CONTRIBUTING.md
+include myst.yml
+include docs/intro.md
 include docs/THEORY.md
 include docs/VALIDATION.md
 include docs/validate.py
