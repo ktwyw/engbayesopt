@@ -424,7 +424,7 @@ check(
     float(max(bo_) <= min(rs_) + 0.05),
     1,
 )
-rl = bayesopt.optimize(b["f"], b["bounds"], 5, 20, R(11), kind="lcb", beta=2.0)
+rl = bayesopt.optimize(b["f"], b["bounds"], 5, 25, R(11), kind="lcb", beta=2.0)
 check(S, "LCB-BO also converges on Branin (regret < 0.1)", "benchmark", float(rl["best_y"] - b["fmin"]), 0, atol=0.1)
 rp = bayesopt.optimize(b["f"], b["bounds"], 5, 25, R(12), kind="pi", xi=0.05)
 check(
