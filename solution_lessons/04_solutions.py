@@ -111,7 +111,7 @@ ax1.set_ylabel("Normalized acquisition (-)")
 ax1.set_xlim(0.0, 1.0)
 ax1.set_ylim(-0.04, 1.10)
 ax1.legend(loc="upper left", fontsize=7.6)
-panel_label(ax1, "(a)", x=0.04, y=0.72)
+panel_label(ax1, "(a)", x=0.10, y=0.72)
 
 ax2.plot(xx101[:, 0], ei_noisy / ei_noisy.max(), "-", color=COLORS["cobalt"], lw=1.7, label=f"Noisy EI (peak {x_ei_noisy:.2f})")
 ax2.plot(xx101[:, 0], kg_noisy / kg_noisy.max(), "--", color=COLORS["crimson"], lw=1.7, label=f"Noisy KG (peak {x_kg_noisy:.2f})")
@@ -121,14 +121,14 @@ ax2.set_xlabel(r"Candidate coordinate $x$ (-)")
 ax2.set_ylabel("Normalized acquisition (-)")
 ax2.set_xlim(0.0, 1.0)
 ax2.legend(loc="upper left", fontsize=7.6)
-panel_label(ax2, "(b)", x=0.04, y=0.72)
+panel_label(ax2, "(b)", x=0.10, y=0.72)
 
 show_figure(fig, "sol04_ei_vs_kg")
 
 # %% [markdown]
 # **Interpretation of Exercise 2 and Figure 1:** Expected Improvement scores a candidate $x$ solely by whether the value *at $x$ itself* beats the incumbent, whereas the Knowledge Gradient $\operatorname{KG}(x) = \min_{x'} \mu_t(x') - \mathbb{E}_{y(x)}[\min_{x'} \mu_{t+1}(x')]$ measures how much observing $y(x)$ lowers the **global minimum of the entire posterior mean surface** across all candidates $x'$ via off-diagonal spatial correlation $\operatorname{Cov}(f(x'), f(x))$.
 #
-# - **Near-noiseless regime (Figure 1a, $\sigma_n^2 = 10^{-6}$ ):** Both acquisitions vanish at already evaluated sites (vertical gray dotted lines) and place their primary peaks in the promising right-hand basin around $x \in [0.84, 0.87]$, with KG assigning slightly broader weight to leverage points whose observation informs neighboring points across the steep slope.
+# - **Near-noiseless regime (Figure 1a, $\sigma_n^2 = 10^{-6}$ ):** Both acquisitions vanish at already evaluated sites (vertical gray dotted lines) and place their primary peaks in the promising right-hand basin around $x \in [0.85, 0.88]$, with KG assigning slightly broader weight to leverage points whose observation informs neighboring points across the steep slope.
 # - **Noisy regime (Figure 1b, $\sigma_n^2 = 0.25$ ):** Notice that Noisy EI remains strictly positive at $x = 0.80$ ( $0.1759$ ) because posterior uncertainty no longer collapses to zero at noisy observations; meanwhile, Knowledge Gradient peaks near the high-leverage right boundary ( $x = 0.95$ ) and secondary shoulder ( $x \approx 0.71$ ) where an observation maximally shifts the global minimum of the posterior mean curve across the entire candidate set.
 
 # %% [markdown]

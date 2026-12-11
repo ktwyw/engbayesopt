@@ -77,10 +77,10 @@ def make_hero() -> None:
         if len(Xk) > 4:
             ax1.scatter(Xk[4:, 0], yk[4:], color=COLORS["crimson"], s=36, zorder=5, label="Sequential BO runs")
         ax1.axvline(xn[0], color=COLORS["crimson"], ls=":", lw=1.2)
-        ax1.set_ylim(-8.5, 18.5)
-        ax1.set_xlim(0.0, 1.0)
+        ax1.set_ylim(-8.5, 22.0)
+        ax1.set_xlim(-0.01, 1.01)
         ax1.set_ylabel("Objective $f(x)$")
-        ax1.legend(loc="upper left", ncol=2, fontsize=8)
+        ax1.legend(loc="upper left", bbox_to_anchor=(0.09, 0.99), ncol=2, fontsize=7.8)
         ax1.set_title(f"Sequential Step {k + 1}/8 — Incumbent $f_{{\\min}} = {best_y:.3f}$ ($f^{{\\ast}} = -6.021$)", fontsize=9.5)
         panel_label(ax1, "(a)")
 
@@ -89,10 +89,10 @@ def make_hero() -> None:
         ax2.plot(x1, ei / ei_max, color=COLORS["crimson"], lw=1.6, label="Normalized $\\mathrm{EI}(x)$")
         ax2.axvline(xn[0], color=COLORS["crimson"], ls=":", lw=1.2)
         ax2.scatter([xn[0]], [1.0], color=COLORS["crimson"], marker="v", s=45, zorder=5, label=f"Next $x_{{n+1}} = {xn[0]:.3f}$")
-        ax2.set_ylim(0.0, 1.18)
+        ax2.set_ylim(0.0, 1.32)
         ax2.set_xlabel("Design coordinate $x$")
         ax2.set_ylabel("$\\mathrm{EI} / \\mathrm{EI}_{\\max}$")
-        ax2.legend(loc="upper left", ncol=2, fontsize=8)
+        ax2.legend(loc="upper left", bbox_to_anchor=(0.09, 0.99), ncol=2, fontsize=7.8)
         panel_label(ax2, "(b)")
         return []
 
@@ -139,12 +139,12 @@ def make_checks_overview() -> None:
     cols = palette(4)
     ypos = np.arange(len(labels))
     ax1.barh(ypos, np.log10(vals), color=cols, height=0.52)
-    ax1.axvline(-6.0, color="#555555", ls="--", lw=1.0, label="Tolerance $10^{-6}$")
+    ax1.axvline(-6.0, color="#555555", ls="--", lw=1.0, zorder=1, label="Tolerance $10^{-6}$")
     ax1.set_yticks(ypos, labels)
-    ax1.set_ylim(-0.6, 3.85)
+    ax1.set_ylim(-0.6, 4.25)
     ax1.set_xlim(-16.0, 0.0)
     ax1.set_xlabel("$\\log_{10}(\\mathrm{max\\ absolute\\ residual})$")
-    ax1.legend(loc="upper right", fontsize=8)
+    ax1.legend(loc="upper right", fontsize=8, frameon=True, facecolor="white", framealpha=0.94, edgecolor="none")
     panel_label(ax1, "(a)", x=0.03, y=0.96)
 
     # Panel (b): GP predictive interval calibration curve across nominal levels
@@ -186,7 +186,7 @@ def make_posterior() -> None:
     cols = palette(3)
     ax1.fill_between(x1, -1.96, 1.96, color=COLORS["ice"], alpha=0.85, label="Prior 95% band")
     for k in range(3):
-        ax1.plot(x1, prior_draws[k], color=cols[k], lw=1.3, label=f"Prior draw {k + 1}" if k == 0 else None)
+        ax1.plot(x1, prior_draws[k], color=cols[k], lw=1.3, label="Prior draws (3)" if k == 0 else None)
     ax1.set_xlim(0.0, 1.0)
     ax1.set_ylim(-2.6, 2.6)
     ax1.set_xlabel("Input $x$")
@@ -198,13 +198,13 @@ def make_posterior() -> None:
     ax2.plot(x1, truth, "--", color="#555555", lw=1.1, label="True $f(x)$")
     ax2.plot(x1, p["mean"], color=COLORS["cobalt"], lw=1.8, label="Posterior $\\mu(x)$")
     for k in range(3):
-        ax2.plot(x1, draws[k], color=COLORS["coral"], lw=0.95, alpha=0.85)
+        ax2.plot(x1, draws[k], color=COLORS["coral"], lw=0.95, alpha=0.85, label="Posterior draws (3)" if k == 0 else None)
     ax2.scatter(X[:, 0], y, color=COLORS["carmine"], s=32, zorder=5, label="Observations")
     ax2.set_xlim(0.0, 1.0)
-    ax2.set_ylim(-2.6, 2.6)
+    ax2.set_ylim(-2.8, 2.6)
     ax2.set_xlabel("Input $x$")
     ax2.set_ylabel("Posterior $f(x) \\mid \\mathcal{D}_4$")
-    ax2.legend(loc="lower left", fontsize=7.8)
+    ax2.legend(loc="lower left", fontsize=7.4, ncol=2)
     panel_label(ax2, "(b)")
 
     fig.savefig(OUT / "posterior.png", dpi=200)
@@ -321,22 +321,23 @@ def make_batch() -> None:
 
     z1 = np.log10(ei_raw.reshape(u1.shape) + 1e-8)
     z2 = np.log10(ei_pen.reshape(u1.shape) + 1e-8)
-    vmin, vmax = max(float(min(z1.min(), z2.min())), -8.0), float(z1.max())
-    levels = np.linspace(vmin, vmax, 19)
+    vmin, vmax = -8.0, 0.0
+    levels = np.linspace(vmin, vmax, 17)
+    pill = {"boxstyle": "round,pad=0.18", "facecolor": "white", "edgecolor": "none", "alpha": 0.86}
 
     fig, (ax1, ax2) = figure(1, 2, width=6.9, height=2.95)
     ax1.contourf(x1, x2, np.clip(z1, vmin, vmax), levels=levels, cmap=JOSEY_CMAP)
-    ax1.scatter(obs_x[:, 0], obs_x[:, 1], color="white", edgecolor="#222222", s=24, zorder=4, label="12 observations")
+    ax1.scatter(obs_x[:, 0], obs_x[:, 1], color="white", edgecolor="#222222", s=24, zorder=4, clip_on=False, label="12 observations")
     ax1.scatter(
         chosen_x[:1, 0], chosen_x[:1, 1], color=COLORS["carmine"], marker="^", edgecolor="white", s=62, zorder=5, clip_on=False, label="1st batch choice"
     )
     ax1.set_xlabel("Branin $x_1$")
     ax1.set_ylabel("Branin $x_2$")
-    ax1.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.84, edgecolor="none")
-    panel_label(ax1, "(a)", color="white")
+    ax1.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.86, edgecolor="none")
+    panel_label(ax1, "(a)", bbox=pill)
 
     cf2 = ax2.contourf(x1, x2, np.clip(z2, vmin, vmax), levels=levels, cmap=JOSEY_CMAP)
-    ax2.scatter(obs_x[:, 0], obs_x[:, 1], color="white", edgecolor="#222222", s=24, zorder=4)
+    ax2.scatter(obs_x[:, 0], obs_x[:, 1], color="white", edgecolor="#222222", s=24, zorder=4, clip_on=False)
     ax2.scatter(
         chosen_x[:, 0], chosen_x[:, 1], color=COLORS["carmine"], marker="^", edgecolor="white", s=62, zorder=5, clip_on=False, label="Batch $q = 4$"
     )
@@ -346,9 +347,10 @@ def make_batch() -> None:
         ax2.annotate(str(idx), (cx, cy), xytext=(dx, dy), textcoords="offset points", fontsize=8, fontweight="bold", color="white")
     ax2.set_xlabel("Branin $x_1$")
     ax2.set_ylabel("Branin $x_2$")
-    ax2.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.84, edgecolor="none")
-    panel_label(ax2, "(b)", color="white")
-    fig.colorbar(cf2, ax=[ax1, ax2], label="$\\log_{10}\\,\\mathrm{EI}(x_1, x_2)$", shrink=0.92)
+    ax2.legend(loc="upper right", fontsize=7.4, frameon=True, facecolor="white", framealpha=0.86, edgecolor="none")
+    panel_label(ax2, "(b)", bbox=pill)
+    cbar = fig.colorbar(cf2, ax=[ax1, ax2], label="$\\log_{10}\\,\\mathrm{EI}(x_1, x_2)$", shrink=0.92, ticks=[-8, -6, -4, -2, 0])
+    cbar.ax.tick_params(labelsize=8.5)
 
     fig.savefig(OUT / "batch.png", dpi=200)
     plt.close(fig)
@@ -417,8 +419,8 @@ def make_multifidelity() -> None:
     ax1.plot(x1, truth, "--", color="#555555", lw=1.1, label="True $f_H(x)$")
     ax1.fill_between(x1, psg["mean"] - 1.96 * psg["std"], psg["mean"] + 1.96 * psg["std"], color=COLORS["ice"], alpha=0.85)
     ax1.plot(x1, psg["mean"], color=COLORS["cobalt"], lw=1.6, label="High-only GP (5 pts)")
-    ax1.scatter(Xh[:, 0], yh, color=COLORS["carmine"], s=32, zorder=5)
-    ax1.set_xlim(0.0, 1.0)
+    ax1.scatter(Xh[:, 0], yh, color=COLORS["carmine"], s=32, zorder=5, clip_on=False)
+    ax1.set_xlim(-0.02, 1.02)
     ax1.set_ylim(-10.0, 24.0)
     ax1.set_xlabel("Input $x$")
     ax1.set_ylabel("High-fidelity response $f_H(x)$")
@@ -428,9 +430,9 @@ def make_multifidelity() -> None:
     ax2.plot(x1, truth, "--", color="#555555", lw=1.1, label="True $f_H(x)$")
     ax2.fill_between(x1, pmf["mean"] - 1.96 * pmf["std"], pmf["mean"] + 1.96 * pmf["std"], color=COLORS["peach"], alpha=0.9)
     ax2.plot(x1, pmf["mean"], color=COLORS["crimson"], lw=1.7, label=f"Co-kriging ($\\hat{{\\rho}} = {mf.rho:.2f}$)")
-    ax2.scatter(Xl[:, 0], yl, marker="s", color=COLORS["cerulean"], s=20, alpha=0.85, label="11 low-fidelity $y_L$")
-    ax2.scatter(Xh[:, 0], yh, color=COLORS["carmine"], s=32, zorder=5, label="5 non-nested $y_H$")
-    ax2.set_xlim(0.0, 1.0)
+    ax2.scatter(Xl[:, 0], yl, marker="s", color=COLORS["cerulean"], s=20, alpha=0.85, clip_on=False, label="11 low-fidelity $y_L$")
+    ax2.scatter(Xh[:, 0], yh, color=COLORS["carmine"], s=32, zorder=5, clip_on=False, label="5 non-nested $y_H$")
+    ax2.set_xlim(-0.02, 1.02)
     ax2.set_ylim(-16.0, 26.0)
     ax2.set_xlabel("Input $x$")
     ax2.set_ylabel("Co-kriging posterior")
@@ -462,17 +464,18 @@ def make_constraints_and_reactor() -> None:
     t_grid = np.linspace(0.0, 1.0, 120)
     x2_g, x3_g = np.meshgrid(t_grid, t_grid)
     c_surf = x2_g + 0.8 * x3_g - 1.15
+    pill = {"boxstyle": "round,pad=0.18", "facecolor": "white", "edgecolor": "none", "alpha": 0.86}
     cf = ax1.contourf(x2_g, x3_g, c_surf, levels=np.linspace(-1.15, 0.65, 19), cmap=JOSEY_CMAP)
     ax1.contour(x2_g, x3_g, c_surf, levels=[0.0], colors=["#111111"], linewidths=1.5)
     feas = rc["feasible"]
-    ax1.scatter(rc["X"][~feas, 1], rc["X"][~feas, 2], marker="x", color="#333333", s=30, label="Infeasible runs")
-    ax1.scatter(rc["X"][feas, 1], rc["X"][feas, 2], color="white", edgecolor="#111111", s=28, label="Feasible runs")
-    ax1.scatter([rc["recommend_x"][1]], [rc["recommend_x"][2]], color=COLORS["crimson"], marker="*", s=95, zorder=6, label="Denoised recommendation")
+    ax1.scatter(rc["X"][~feas, 1], rc["X"][~feas, 2], marker="x", color="#333333", s=30, clip_on=False, label="Infeasible runs")
+    ax1.scatter(rc["X"][feas, 1], rc["X"][feas, 2], color="white", edgecolor="#111111", s=28, clip_on=False, label="Feasible runs")
+    ax1.scatter([rc["recommend_x"][1]], [rc["recommend_x"][2]], color=COLORS["crimson"], marker="*", edgecolor="white", lw=0.5, s=105, zorder=6, clip_on=False, label="Denoised recommendation")
     ax1.set_xlabel("Normalized temperature $x_2$")
     ax1.set_ylabel("Normalized synthesis time $x_3$")
-    ax1.legend(loc="upper right", fontsize=7.1, frameon=True, facecolor="white", framealpha=0.84, edgecolor="none")
+    ax1.legend(loc="upper right", fontsize=7.1, frameon=True, facecolor="white", framealpha=0.88, edgecolor="none")
     fig.colorbar(cf, ax=ax1, label="$c(\\mathbf{x}) = x_2 + 0.8 x_3 - 1.15$", shrink=0.9)
-    panel_label(ax1, "(a)", x=0.04, y=0.22, color="white")
+    panel_label(ax1, "(a)", x=0.04, y=0.94, bbox=pill)
 
     best_feas = []
     cur = 0.0
@@ -538,14 +541,16 @@ def make_constraints_and_reactor() -> None:
     T_g, t_g = np.meshgrid(np.linspace(140.0, 200.0, 90), np.linspace(30.0, 90.0, 90))
     Z = np.vectorize(lambda T_, t_: models.reactor([T_, t_, 2.5, 400.0]))(T_g, t_g)
     cf2 = ax2.contourf(T_g, t_g, Z, levels=16, cmap=JOSEY_CMAP)
-    ax2.scatter(Xr0[:, 0], Xr0[:, 1], color="white", edgecolor="#222222", s=22, label="Initial 12 LHS")
+    ax2.scatter(Xr0[:, 0], Xr0[:, 1], color="white", edgecolor="#222222", s=22, clip_on=False, label="Initial 12 LHS")
     x_star = models.reactor_optimum()["x"]
-    ax2.scatter([x_star[0]], [x_star[1]], color=COLORS["crimson"], marker="*", edgecolor="white", s=110, zorder=6, label="True optimum")
+    ax2.scatter([x_star[0]], [x_star[1]], color=COLORS["crimson"], marker="*", edgecolor="white", s=115, zorder=6, clip_on=False, label="True optimum")
+    ax2.set_xlim(140.0, 200.0)
+    ax2.set_ylim(30.0, 90.0)
     ax2.set_xlabel("Temperature ($^\\circ$C)")
     ax2.set_ylabel("Reaction time (min)")
-    ax2.legend(loc="lower left", fontsize=7.3, frameon=True, facecolor="white", framealpha=0.84, edgecolor="none")
+    ax2.legend(loc="lower left", fontsize=7.3, frameon=True, facecolor="white", framealpha=0.88, edgecolor="none")
     fig.colorbar(cf2, ax=ax2, label="Yield (%) at $c=2.5,\\,s=400$", shrink=0.9)
-    panel_label(ax2, "(b)", color="white")
+    panel_label(ax2, "(b)", bbox=pill)
     fig.savefig(OUT / "reactor_capstone.png", dpi=200)
     plt.close(fig)
 

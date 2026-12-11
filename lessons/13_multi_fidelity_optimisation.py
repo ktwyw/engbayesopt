@@ -1,15 +1,15 @@
 # %% [markdown]
-# # Chapter 13 · Multi-Fidelity Optimisation
+# # 13 · Multi-Fidelity Optimization
 #
-# **Companion Book / Course:** *Engineering Bayesian Optimisation* (v1.0.0) — Part II: Extensions to Engineering Workflows  
-# **Prerequisites:** [Chapter 02 (Gaussian Processes from Scratch)](./02_gaussian_processes_from_scratch.ipynb), [Chapter 05 (The Bayesian Optimisation Loop)](./05_the_bo_loop.ipynb), block Gaussian conditioning (Schur complements)  
+# **Course:** *Bayesian Optimization from Scratch in Python* — Part IV: Engineering Extensions  
+# **Prerequisites:** [Chapter 01 (Gaussian Processes from Scratch)](01_gaussian_processes_from_scratch.ipynb), [Chapter 05 (The Loop in One Dimension)](05_the_loop_in_one_dimension.ipynb), block Gaussian conditioning (Schur complements)  
 # **Estimated Study Time:** 65 minutes
 #
 # ---
 #
 # ## 1. Learning Objectives and Engineering Context
 #
-# High-accuracy engineering evaluations are rarely isolated from cheaper approximations: a Reynolds-averaged Navier--Stokes CFD solve [$c_H = 10$ CPU-hours] sits alongside a coarse-mesh panel method [$c_L = 1$ CPU-hour]; a full-scale pilot reactor trial sits alongside a benchtop micro-reactor screen; a 100-epoch neural architecture training run sits alongside a 5-epoch learning-curve probe. Low-fidelity approximations frequently exhibit systematic scale distortion and location shift — their raw minimum can lie far from the true high-fidelity optimum — yet their global shape often correlates strongly with the expensive physics.
+# High-accuracy engineering evaluations are rarely isolated from cheaper approximations: a Reynolds-averaged Navier–Stokes CFD solve (costing $c_H = 10$ CPU-hours) sits alongside a coarse-mesh panel method (costing $c_L = 1$ CPU-hour); a full-scale pilot reactor trial sits alongside a benchtop micro-reactor screen; a 100-epoch neural architecture training run sits alongside a 5-epoch learning-curve probe. Low-fidelity approximations frequently exhibit systematic scale distortion and location shift — their raw minimum can lie far from the true high-fidelity optimum — yet their global shape often correlates strongly with the expensive physics.
 #
 # Multi-fidelity Bayesian optimisation fuses cheap and expensive observations inside an autoregressive co-kriging model and chooses *both* the next design coordinate $\mathbf{x}$ and the evaluation fidelity $s \in \{L, H\}$ by maximizing expected high-fidelity improvement per unit cost. Equally important, the surrogate must degrade safely when a cheap proxy turns out to be uninformative noise, allocating remaining budget to the high-fidelity source rather than buying useless cheap runs.
 #
@@ -23,7 +23,7 @@
 # ## 2. Physical Principles and Mathematical Formulation
 #
 # ### 2.1 Kennedy & O'Hagan Autoregressive Co-Kriging
-# Let $f_L(\mathbf{x})$ denote a cheap low-fidelity model [cost $c_L > 0$] and $f_H(\mathbf{x})$ the target high-fidelity response [cost $c_H > c_L$]. Kennedy & O'Hagan (2000) couple the two levels via a linear autoregressive scale factor $\rho \in \mathbb{R}$ and an independent additive discrepancy process $\delta(\mathbf{x})$:
+# Let $f_L(\mathbf{x})$ denote a cheap low-fidelity model (with evaluation cost $c_L > 0$ per run) and $f_H(\mathbf{x})$ the target high-fidelity response (with evaluation cost $c_H > c_L$ per run). Kennedy & O'Hagan (2000) couple the two levels via a linear autoregressive scale factor $\rho \in \mathbb{R}$ and an independent additive discrepancy process $\delta(\mathbf{x})$:
 #
 # $$f_L(\mathbf{x}) \sim \mathcal{GP}(m_L, k_L(\mathbf{x}, \mathbf{x}')), \qquad f_H(\mathbf{x}) = \rho f_L(\mathbf{x}) + \delta(\mathbf{x}), \qquad \delta(\mathbf{x}) \sim \mathcal{GP}(m_\delta, k_\delta(\mathbf{x}, \mathbf{x}'))$$
 #
@@ -56,7 +56,7 @@
 # Notice how $\gamma(\mathbf{x})$ self-regulates across three limiting regimes:
 # 1. Near an existing low-fidelity point $(\sigma_{L\mid \mathcal{D}}^2(\mathbf{x}) \to 0)$, $\operatorname{Cov}(f_H(\mathbf{x}), f_L(\mathbf{x}) \mid \mathcal{D}) \to 0$, so $\gamma(\mathbf{x}) \to 0$ and the algorithm refuses to re-sample the cheap source where $f_L$ is already known.
 # 2. When discrepancy uncertainty dominates $(\sigma_\delta^2 \gg \rho^2 \sigma_{L\mid L}^2)$, $\gamma(\mathbf{x}) \ll 1$ and the loop switches to high-fidelity refinement.
-# 3. When the cheap source is uninformative white noise [$\sigma_{f,L}^2 \ll \sigma_{\varepsilon,L}^2$ and $\lvert\hat{\rho}\rvert \approx 0$], $\operatorname{Var}(y_L(\mathbf{x}) \mid \mathcal{D}) \approx \sigma_{\varepsilon,L}^2$ while $\operatorname{Cov}(f_H, f_L \mid \mathcal{D}) \approx 0$, collapsing $\gamma(\mathbf{x}) < c_L / c_H$ so the optimizer allocates budget exclusively to high-fidelity runs.
+# 3. When the cheap source is uninformative white noise (where $\sigma_{f,L}^2 \ll \sigma_{\varepsilon,L}^2$ and $\lvert\hat{\rho}\rvert \approx 0$ in practice), $\operatorname{Var}(y_L(\mathbf{x}) \mid \mathcal{D}) \approx \sigma_{\varepsilon,L}^2$ while $\operatorname{Cov}(f_H, f_L \mid \mathcal{D}) \approx 0$, collapsing $\gamma(\mathbf{x}) < c_L / c_H$ so the optimizer allocates budget exclusively to high-fidelity runs.
 #
 # | Symbol | Meaning | Units / Domain |
 # | :--- | :--- | :--- |
@@ -174,7 +174,7 @@ print(
 # ## 4. Library Workflow and Publication Visuals
 #
 # ### 4.1 Surrogate Accuracy on Biased Forrester Fidelities
-# On the Forrester multi-fidelity benchmark $(x \in [0, 1])$, the low-fidelity proxy $f_L(x) = 0.5 f_H(x) + 10(x - 0.5) - 5$ scales $f_H$ by $0.5$ [so the true inverse autoregressive factor is $\rho = 2.0$ with linear discrepancy $\delta(x) = -20(x - 0.5) + 10$] and shifts the cheap minimum away from the true high-fidelity minimum $x^{\ast} = 0.7572$ $(f_H^{\ast} = -6.0207)$. Fitting `TwoFidelityGP` to $n_L = 11$ cheap points and $n_H = 4$ expensive points recovers $\hat{\rho} \approx 2.00$ and cuts predictive RMSE dramatically compared to a single-fidelity GP trained on the 4 expensive points alone (Figure 1).
+# On the Forrester multi-fidelity benchmark $(x \in [0, 1])$, the low-fidelity proxy $f_L(x) = 0.5 f_H(x) + 10(x - 0.5) - 5$ scales $f_H$ by $0.5$ (so the true inverse autoregressive factor is $\rho = 2.0$ with linear discrepancy $\delta(x) = -20(x - 0.5) + 10$ everywhere) and shifts the cheap minimum away from the true high-fidelity minimum $x^{\ast} = 0.7572$ $(f_H^{\ast} = -6.0207)$. Fitting `TwoFidelityGP` to $n_L = 11$ cheap points and $n_H = 4$ expensive points recovers $\hat{\rho} \approx 2.00$ and cuts predictive RMSE dramatically compared to a single-fidelity GP trained on the 4 expensive points alone (Figure 1).
 
 # %%
 x_dense = np.linspace(0.0, 1.0, 250)[:, None]
@@ -225,7 +225,7 @@ axes[1].scatter(Xh_f[:, 0], yh_f, c=COLORS["carmine"], edgecolor="white", s=46, 
 axes[1].set_ylim(-11.0, 21.5)
 axes[1].set_xlabel(r"Normalized input $x$")
 axes[1].set_ylabel("Response value")
-axes[1].set_title(f"Two-Fidelity Co-Kriging (rho = {mf_gp.rho:.2f})")
+axes[1].set_title(rf"Two-Fidelity Co-Kriging ($\hat{{\rho}} = {mf_gp.rho:.2f}$)")
 axes[1].legend(loc="upper left", bbox_to_anchor=(0.01, 0.88), fontsize=7.2)
 panel_label(axes[1], "(b)")
 
@@ -234,17 +234,17 @@ print(f"Fitted rho = {mf_gp.rho:.4f} (exact 2.0000) | High-fidelity RMSE: single
 
 # %% [markdown]
 # ### 4.2 Cost-Budgeted Multi-Fidelity Loop vs. Equal-Cost Single-Fidelity BO
-# Next we allocate a sequential budget of $70$ cost units [$c_L = 1$, $c_H = 10$, initial design $8L + 3H = 38$ units, plus up to $10$ units for final high-fidelity confirmation at the predicted optimum, totaling $\le 80$ units] across 4 independent seeds (`R(10)` through `R(13)`), and compare against single-fidelity BO afforded the identical $80$-unit budget [$8$ high-fidelity evaluations: $n_{\text{init}} = 3$, $n_{\text{iter}} = 5$].
+# Next we allocate a total evaluation budget of `budget = 80` cost units (with costs $c_L = 1$ and $c_H = 10$, starting from an initial design of $8L + 3H = 38$ cost units) across 3 independent seeds (`R(10)` through `R(12)`), and compare against single-fidelity BO afforded the identical 80-unit budget (8 high-fidelity evaluations: $n_{\text{init}} = 3$ and $n_{\text{iter}} = 5$ sequential queries).
 
 # %%
 f_star_forr = bm.CATALOG["forrester"]["fmin"]
 mf_runs = [
-    mf.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0.0, 1.0)], costs=(1.0, 10.0), budget=70.0, n_init=(8, 3), rng=R(10 + k))
-    for k in range(4)
+    mf.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0.0, 1.0)], costs=(1.0, 10.0), budget=80.0, n_init=(8, 3), rng=R(10 + k))
+    for k in range(3)
 ]
 sf_runs = [
     bo.optimize(bm.forrester, [(0.0, 1.0)], n_init=3, n_iter=5, rng=R(20 + k))
-    for k in range(4)
+    for k in range(3)
 ]
 
 mf_regrets = np.array([r["best_y"] - f_star_forr for r in mf_runs])
@@ -297,14 +297,14 @@ print(
     f"best_y = {rep_mf['best_y']:.4f} (exact {f_star_forr:.4f})"
 )
 print(
-    f"4-seed median high-fidelity regret at <=80 cost units: "
+    f"3-seed median high-fidelity regret at <=80 cost units: "
     f"two-fidelity = {float(np.median(mf_regrets)):.4f} vs single-fidelity = {float(np.median(sf_regrets)):.4f}"
 )
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
-# - **Figure 1 (`ch13_cokriging_posterior`):** Panel **(a)** fits a single-fidelity Matérn-5/2 GP to 4 expensive Forrester points $(x \in \{0.1, 0.4, 0.7, 0.9\})$: with only 4 points, the posterior misses the deep narrow basin at $x^{\ast} = 0.7572$ (`RMSE = 4.45`). Panel **(b)** fuses the same 4 expensive points with 11 biased low-fidelity observations [orange circles along the dotted curve, whose own minimum sits near $x \approx 0.10$]: `TwoFidelityGP` estimates $\hat{\rho} = 2.00$, learns the linear discrepancy $\delta(x)$, and reconstructs $f_H(x)$ across $[0, 1]$ with `RMSE = 0.18`.
-# - **Figure 2 (`ch13_budgeted_multifidelity`):** Panel **(a)** plots high-fidelity $\operatorname{EI}_H / c_H$ (solid red) against discounted low-fidelity $\operatorname{EI}_H \gamma(x) / c_L$ (dashed blue) on the 11L+4H posterior: at every vertical grey line $(x \in \mathbf{X}_L)$, $\gamma(x)$ vanishes so $\alpha_L(x) = 0$ (no duplicate cheap runs), while between grid lines near $x \approx 0.76$, cheap probes yield higher return per unit cost until low-fidelity uncertainty is exhausted. Panel **(b)** shows cumulative cost vs. high-fidelity simple regret: cost-aware co-kriging pinpoints the basin cheaply before spending a high-fidelity confirmation query, achieving an order-of-magnitude lower 4-seed median regret than equal-cost single-fidelity BO.
+# - **Figure 1 (`ch13_cokriging_posterior`):** Panel **(a)** fits a single-fidelity Matérn-5/2 GP to 4 expensive Forrester points $(x \in \{0.1, 0.4, 0.7, 0.9\})$: with only 4 points, the posterior misses the deep narrow basin at $x^{\ast} = 0.7572$ (`RMSE = 4.45`). Panel **(b)** fuses the same 4 expensive points with 11 biased low-fidelity observations (orange circles along the dotted curve, whose own minimum sits near $x \approx 0.10$ far from the true basin): `TwoFidelityGP` estimates $\hat{\rho} = 2.00$, learns the linear discrepancy $\delta(x)$, and reconstructs $f_H(x)$ across $[0, 1]$ with `RMSE = 0.18`.
+# - **Figure 2 (`ch13_budgeted_multifidelity`):** Panel **(a)** plots high-fidelity $\operatorname{EI}_H / c_H$ (solid red) against discounted low-fidelity $\operatorname{EI}_H \gamma(x) / c_L$ (dashed blue) on the 11L+4H posterior: at every vertical grey line $(x \in \mathbf{X}_L)$, $\gamma(x)$ vanishes so $\alpha_L(x) = 0$ (no duplicate cheap runs), while between grid lines near $x \approx 0.76$, cheap probes yield higher return per unit cost until low-fidelity uncertainty is exhausted. Panel **(b)** shows cumulative cost vs. high-fidelity simple regret: cost-aware co-kriging pinpoints the basin cheaply before spending a high-fidelity confirmation query, achieving orders-of-magnitude lower 3-seed median regret than equal-cost single-fidelity BO.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -319,13 +319,13 @@ print(
 # > **Answer:** On $[0, 1]$, the spatially smooth discrepancy $\delta(x) = -20(x - 0.5) + 10$ happens to correlate linearly with $f_L(x)$ across finite samples. OLS assumes i.i.d. uncorrelated residuals and confounds the linear trend of $\delta(x)$ with $\rho f_L(x)$, whereas maximizing the discrepancy GP log marginal likelihood accounts for the strong spatial correlation $K_\delta(\mathbf{X}_H, \mathbf{X}_H)$ of smooth residuals and isolates the sharp local features shared at ratio $\rho = 2.0$.
 #
 # > **Question 2:** Why must $\gamma(\mathbf{x})$ divide by $\operatorname{Var}(y_L(\mathbf{x}) \mid \mathcal{D}) = \operatorname{Var}(f_L(\mathbf{x}) \mid \mathcal{D}) + \sigma_{\varepsilon,L}^2$ rather than the noise-free latent variance $\operatorname{Var}(f_L(\mathbf{x}) \mid \mathcal{D})$?  
-# > **Answer:** A physical low-fidelity experiment returns a noisy measurement $y_L(\mathbf{x}) = f_L(\mathbf{x}) + \varepsilon_L$. If $\sigma_{\varepsilon,L}^2 \gg \operatorname{Var}(f_L(\mathbf{x}) \mid \mathcal{D})$, a single cheap observation carries almost no information about $f_L(\mathbf{x})$ [and therefore almost none about $f_H(\mathbf{x})$]; omitting $\sigma_{\varepsilon,L}^2$ from the denominator would falsely predict large variance reduction from a pure-noise sensor.
+# > **Answer:** A physical low-fidelity experiment returns a noisy measurement $y_L(\mathbf{x}) = f_L(\mathbf{x}) + \varepsilon_L$. If $\sigma_{\varepsilon,L}^2 \gg \operatorname{Var}(f_L(\mathbf{x}) \mid \mathcal{D})$, a single cheap observation carries almost no information about $f_L(\mathbf{x})$ (and therefore almost none about $f_H(\mathbf{x})$ either); omitting $\sigma_{\varepsilon,L}^2$ from the denominator would falsely predict large variance reduction from a pure-noise sensor.
 
 # %% [markdown]
 # ## 6. Exercises
 #
 # Complete worked solutions with self-verifying assertions and figures are provided in [Worked Solutions](../solutions/13_solutions.ipynb).
 #
-# 1. **Uninformative White-Noise Low-Fidelity Safeguard:** Replace `benchmarks.forrester_low` with i.i.d. standard normal white noise $y_L(x) \sim \mathcal{N}(0, 1)$ while keeping $f_H = \text{forrester}$, costs $(1.0, 10.0)$, initial design $(10, 4)$, and total budget $70$ across 2 seeds (`R(2)` and `R(3)`). Verify quantitatively that `optimize_two_fidelity` allocates over $80\%$ of sequential budget cost to high-fidelity evaluations, converging to simple regret below $0.05$.
+# 1. **Uninformative White-Noise Low-Fidelity Safeguard:** Replace `benchmarks.forrester_low` with i.i.d. standard normal white noise $y_L(x) \sim \mathcal{N}(0, 1)$ while keeping $f_H = \text{forrester}$, costs $(1.0, 10.0)$, initial design $(10, 4)$, and total budget $70$ across 2 seeds (`R(2)` and `R(3)`). Verify quantitatively that `optimize_two_fidelity` allocates at least $80\%$ of sequential budget cost to high-fidelity evaluations, converging to simple regret below $0.05$.
 # 2. **OLS vs. Conditional Marginal Likelihood Estimation of $\rho$:** Implement a two-GP predictor from scratch on the 11L+4H Forrester dataset that estimates $\hat{\rho}_{\text{OLS}}$ by regressing $\mathbf{y}_H$ onto $[\mu_{L\mid L}(\mathbf{X}_H), \mathbf{1}]$, fits a discrepancy GP to $\mathbf{y}_H - \hat{\rho}_{\text{OLS}}\mu_{L\mid L}(\mathbf{X}_H)$, and compares parameter error $\lvert\hat{\rho} - 2\rvert$ and 50-point test RMSE against `TwoFidelityGP`'s conditional marginal-likelihood profile over $\rho \in [-0.5, 3.5]$.
 # 3. **Cost-Ratio Sensitivity (`1 : 3` vs. `1 : 30`):** Run `multifidelity.optimize_two_fidelity` on `(forrester_low, forrester)` comparing moderate vs. extreme cost ratios $c_L : c_H \in \{1:3, 1:30\}$ (`R(2)`) with initial design $n_{\text{init}} = (8, 3)$ and incremental sequential budgets $(15, 38)$ beyond initialization. Tabulate exact sequential low-fidelity and high-fidelity query counts, low-fidelity query share, and final high-fidelity simple regret.

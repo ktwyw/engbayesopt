@@ -1,8 +1,8 @@
 # %% [markdown]
-# # Chapter 12 · Multi-Objective Optimisation
+# # 12 · Multi-Objective Optimization
 #
-# **Companion Book / Course:** *Engineering Bayesian Optimisation* (v1.0.0) — Part II: Extensions to Engineering Workflows  
-# **Prerequisites:** [Chapter 05 (The Bayesian Optimisation Loop)](./05_the_bo_loop.ipynb), Gaussian process posteriors, Monte Carlo integration  
+# **Course:** *Bayesian Optimization from Scratch in Python* — Part IV: Engineering Extensions  
+# **Prerequisites:** [Chapter 05 (The Loop in One Dimension)](05_the_loop_in_one_dimension.ipynb), Gaussian process posteriors, Monte Carlo integration  
 # **Estimated Study Time:** 65 minutes
 #
 # ---
@@ -16,14 +16,14 @@
 # ### Learning Objectives
 # By the end of this chapter, you will be able to:
 # - **Conceptual & Mathematical:** Define Pareto dominance $\mathbf{y} \prec \mathbf{y}'$, derive exact 2-D staircase hypervolume integration and reference-filtered Monte Carlo hypervolume, explain why failing to filter points outside the reference vector $\mathbf{r}$ corrupts the Monte Carlo bounding box, and formulate Expected Hypervolume Improvement (EHVI) alongside ParEGO's augmented Chebyshev scalarization.
-# - **Algorithmic:** Implement Pareto filtering, 2-D staircase hypervolume, reference-filtered $M$-D Monte Carlo hypervolume, and augmented Chebyshev scalarization from scratch in NumPy and verify them against `engbayesopt.multiobjective`.
+# - **Algorithmic:** Implement Pareto filtering, 2-D staircase hypervolume, reference-filtered Monte Carlo hypervolume in $M$ dimensions, and augmented Chebyshev scalarization from scratch in NumPy and verify them against `engbayesopt.multiobjective`.
 # - **Verification & Engineering Application:** Benchmark EHVI on the analytical ZDT1 front, and warm-start a 15-step sequential multi-objective campaign directly from the 25 historical reactor runs in `catalyst_pareto.csv` (`X0`, `Y0`) to expand the 25-run front to 40 runs.
 
 # %% [markdown]
 # ## 2. Physical Principles and Mathematical Formulation
 #
 # ### 2.1 Pareto Dominance and the Hypervolume Indicator
-# All $M$ objectives are cast in minimization form $\mathbf{f}(\mathbf{x}) = [f_1(\mathbf{x}), \dots, f_M(\mathbf{x})]^{\top} \in \mathbb{R}^M$ [maximizing conversion $C$ becomes minimizing $f_1 = -C$]. An outcome vector $\mathbf{y} \in \mathbb{R}^M$ *Pareto-dominates* $\mathbf{y}' \in \mathbb{R}^M$, written $\mathbf{y} \prec \mathbf{y}'$, if and only if it is no worse in every objective and strictly better in at least one:
+# All $M$ objectives are cast in minimization form $\mathbf{f}(\mathbf{x}) = [f_1(\mathbf{x}), \dots, f_M(\mathbf{x})]^{\top} \in \mathbb{R}^M$ (so maximizing conversion $C$ becomes minimizing $f_1 = -C$ in standard form). An outcome vector $\mathbf{y} \in \mathbb{R}^M$ *Pareto-dominates* $\mathbf{y}' \in \mathbb{R}^M$, written $\mathbf{y} \prec \mathbf{y}'$, if and only if it is no worse in every objective and strictly better in at least one:
 #
 # $$\mathbf{y} \prec \mathbf{y}' \iff \left(\forall j \in \{1,\dots,M\},  y_j \le y_j'\right)  \land  \left(\exists k \in \{1,\dots,M\},  y_k < y_k'\right)$$
 #
@@ -39,7 +39,7 @@
 #   - **Why pre-filtering $\mathbf{y} < \mathbf{r}$ before forming $\mathbf{l}$ is essential:** Any observation $\mathbf{y}^{\text{out}}$ violating $y_k^{\text{out}} \ge r_k$ contributes *zero* dominated measure inside $(-\infty, \mathbf{r}]$. If $\mathbf{y}^{\text{out}}$ is not discarded first, two corruptions occur: (1) if $y_j^{\text{out}} \ll \min_{\mathbf{y} \in \mathcal{P}_{\mathbf{r}}} y_j$ in another coordinate $j \neq k$, $\mathbf{l}$ stretches wildly outward, inflating $V_{\mathcal{B}}$ and Monte Carlo variance while counting spurious volume if $\mathbf{y}^{\text{out}}$ is retained in dominance tests; (2) if all points violate $y_k \ge r_k$, $r_k - l_k$ can even become negative, returning an unphysical negative volume.
 #
 # ### 2.2 Expected Hypervolume Improvement (EHVI)
-# Fitting $M$ independent GPs [with standardization scales $(\bar{y}_j, s_{y_j})$] yields a joint predictive distribution $\mathbf{f}(\mathbf{x}) \mid \mathcal{D}_n \sim \mathcal{N}(\boldsymbol{\mu}(\mathbf{x}), \operatorname{diag}(\boldsymbol{\sigma}^2(\mathbf{x})))$. Expected Hypervolume Improvement scores each candidate $\mathbf{x}$ by the expected expansion of the dominated region:
+# Fitting $M$ independent GPs (tracking standardization scales $(\bar{y}_j, s_{y_j})$ per objective) yields a joint predictive distribution $\mathbf{f}(\mathbf{x}) \mid \mathcal{D}_n \sim \mathcal{N}(\boldsymbol{\mu}(\mathbf{x}), \operatorname{diag}(\boldsymbol{\sigma}^2(\mathbf{x})))$. Expected Hypervolume Improvement scores each candidate $\mathbf{x}$ by the expected expansion of the dominated region:
 #
 # $$\operatorname{EHVI}(\mathbf{x}) = \mathbb{E}\left[\operatorname{HV}\left(\mathcal{P}_{\mathbf{r}} \cup \{\mathbf{f}(\mathbf{x})\}, \mathbf{r}\right) - \operatorname{HV}\left(\mathcal{P}_{\mathbf{r}}, \mathbf{r}\right) \mid \mathcal{D}_n\right]$$
 #
@@ -55,7 +55,7 @@
 # | Symbol | Meaning | Units / Domain |
 # | :--- | :--- | :--- |
 # | $M$ | Number of conflicting minimization objectives | Integer $(M \ge 2)$ |
-# | $\mathbf{y} \prec \mathbf{y}'$ | Strict Pareto dominance [$y_j \le y_j'$ for all $j$, strict for some $k$] | Boolean relation on $\mathbb{R}^M$ |
+# | $\mathbf{y} \prec \mathbf{y}'$ | Strict Pareto dominance (where $y_j \le y_j'$ for every objective and $y_k < y_k'$ for at least one index) | Boolean relation on $\mathbb{R}^M$ |
 # | $\mathbf{r}$ | Worst-acceptable hypervolume reference vector | Objective units $(\mathbb{R}^M)$ |
 # | $\mathcal{P}_{\mathbf{r}}$ | Non-dominated subset of observations satisfying $\mathbf{y} < \mathbf{r}$ | Finite subset of $\mathbb{R}^M$ |
 # | $\operatorname{HV}(\mathbf{Y}, \mathbf{r})$ | Dominated Lebesgue measure bounded above by $\mathbf{r}$ | Product of objective units |
@@ -67,7 +67,7 @@
 #
 # We implement Pareto dominance filtering, exact 2-D staircase hypervolume, reference-filtered Monte Carlo hypervolume, and augmented Chebyshev scalarization from scratch in NumPy, and verify three properties:
 # 1. Exact agreement between our from-scratch 2-D staircase integration and `multiobjective.hypervolume_2d`, and $O(S^{-1/2})$ agreement with `multiobjective.hypervolume_mc`.
-# 2. Inserting an out-of-reference outlier $\mathbf{y}^{\text{out}} = [-7.5, 3.0]$ [with $y_2^{\text{out}} = 3.0 > r_2 = 2.5$] leaves the true hypervolume completely invariant (`0.0` change), whereas an unfiltered naive MC box that includes $\mathbf{y}^{\text{out}}$ in $\mathbf{l} = \min \mathbf{Y}$ inflates the sampling box volume by $4\times$.
+# 2. Inserting an out-of-reference outlier $\mathbf{y}^{\text{out}} = [-7.5, 3.0]$ (having $y_2^{\text{out}} = 3.0 > r_2 = 2.5$ outside the reference box) leaves the true hypervolume completely invariant (`0.0` change), whereas an unfiltered naive MC box that includes $\mathbf{y}^{\text{out}}$ in $\mathbf{l} = \min \mathbf{Y}$ inflates the sampling box volume by $4\times$.
 # 3. On a non-convex Pareto arc $y_2 = (1 - y_1^{1/2})^2$ vs. $y_2 = 1 - y_1^2$ (concave under minimization), linear scalarization $\mathbf{w}^{\top}\mathbf{y}$ can only minimize at the two endpoints for *every* weight $w_1 \in (0, 1)$, whereas augmented Chebyshev $(\rho = 0.05)$ recovers interior non-convex Pareto points cleanly.
 #
 # > **Numerical Watch-Outs:**
@@ -178,7 +178,7 @@ print(
 # ## 4. Library Workflow and Publication Visuals
 #
 # ### 4.1 Analytical Verification on ZDT1 (`ehvi_loop` vs. Exact Convex Front)
-# Before tackling noisy experimental data, we verify `multiobjective.ehvi_loop` on the 2-input ZDT1 benchmark [$f_1(\mathbf{x}) = x_1$, $f_2(\mathbf{x}) = g(\mathbf{x})(1 - \sqrt{f_1/g})$ with $g(\mathbf{x}) = 1 + 9 x_2$, whose exact global Pareto front is $f_2 = 1 - \sqrt{f_1}$ at $x_2 = 0$]. Using $n_{\text{init}} = 6$ and $n_{\text{iter}} = 16$ (22 evaluations total), we compare the discovered Pareto set and hypervolume convergence against the analytical front (Figure 1).
+# Before tackling noisy experimental data, we verify `multiobjective.ehvi_loop` on the 2-input ZDT1 benchmark (where $f_1(\mathbf{x}) = x_1$ and $f_2(\mathbf{x}) = g(\mathbf{x})(1 - \sqrt{f_1/g})$ with $g(\mathbf{x}) = 1 + 9 x_2$, whose exact global Pareto front is $f_2 = 1 - \sqrt{f_1}$ at $x_2 = 0$ on the boundary). Using $n_{\text{init}} = 6$ and $n_{\text{iter}} = 16$ (22 evaluations total), we compare the discovered Pareto set and hypervolume convergence against the analytical front (Figure 1).
 
 # %%
 zdt2 = lambda x: mo.zdt1(x)[:2]
@@ -230,7 +230,7 @@ print(
 
 # %% [markdown]
 # ### 4.2 Warm-Starting Catalyst Trade-Off Mapping from `catalyst_pareto.csv`
-# We now load the 25 logged reactor experiments in `datasets.path("catalyst_pareto.csv")` over normalized catalyst loading, temperature, and residence time. Each experiment reports `conversion` (to be maximized) and `cost` (to be minimized), which we map to minimization coordinates $\mathbf{y} = [-\text{conversion}, \text{cost}]^{\top}$ with engineering reference point $\mathbf{r} = [0.0, 1.2]$ [zero conversion and maximum tolerable cost $1.2$]. Rather than starting from scratch, we warm-start `multiobjective.ehvi_loop` directly from all 25 logged experiments (`X0=X0_cat`, `Y0=Y0_cat`) for $n_{\text{iter}} = 15$ sequential evaluations (40 runs total), and plot the expanded Pareto staircase in physical `(conversion, cost)` coordinates (Figure 2).
+# We now load the 25 logged reactor experiments in `datasets.path("catalyst_pareto.csv")` over normalized catalyst loading, temperature, and residence time. Each experiment reports `conversion` (to be maximized) and `cost` (to be minimized), which we map to minimization coordinates $\mathbf{y} = [-\text{conversion}, \text{cost}]^{\top}$ with engineering reference point $\mathbf{r} = [0.0, 1.2]$ (representing zero conversion and a maximum tolerable cost of $1.2$ units). Rather than starting from scratch, we warm-start `multiobjective.ehvi_loop` directly from all 25 logged experiments (`X0=X0_cat`, `Y0=Y0_cat`) for $n_{\text{iter}} = 15$ sequential evaluations (40 runs total), and plot the expanded Pareto staircase in physical `(conversion, cost)` coordinates (Figure 2).
 
 # %%
 cat_df = pd.read_csv(datasets.path("catalyst_pareto.csv"), comment="#")
@@ -312,7 +312,7 @@ panel_label(axes[0], "(a)", x=0.96, y=0.14, ha="right")
 runs_cat = np.arange(25, 41)
 axes[1].plot(runs_cat, hv_cat_prog, "-o", color=COLORS["carmine"], ms=4.2, lw=1.8, label="Warm-started EHVI")
 axes[1].axhline(hv0_cat, color="#666666", ls="--", lw=1.1, label=f"25-run logged HV ({hv0_cat:.4f})")
-axes[1].set_xlabel("Total catalyst evaluations (25 logged + 15 EHVI)")
+axes[1].set_xlabel("Catalyst evaluations (25 logged + 15 EHVI)")
 axes[1].set_ylabel("Hypervolume at ref = (0.0, 1.2)")
 axes[1].set_title("Catalyst Hypervolume Growth")
 axes[1].legend(loc="lower right", fontsize=7.8)
@@ -330,7 +330,7 @@ print(
 # %% [markdown]
 # ### How to Read Figures 1 and 2
 # - **Figure 1 (`ch12_zdt1_ehvi`):** Panel **(a)** shows 6 initial LHS evaluations (grey circles) and 16 sequential `ehvi_loop` evaluations (blue circles) against the analytical convex ZDT1 front $f_2 = 1 - \sqrt{f_1}$ (black dashed curve). Red open circles mark the non-dominated subset, which spreads evenly from $f_1 = 0$ to $f_1 = 1$ rather than crowding a single scalar optimum. Panel **(b)** confirms rapid monotone convergence past $90\%$ of the exact analytical front hypervolume within 22 total function calls.
-# - **Figure 2 (`ch12_catalyst_pareto`):** Panel **(a)** plots physical catalyst performance (`conversion` on the horizontal axis to maximize, `cost` on the vertical axis to minimize). Grey markers are the 25 historical runs loaded from `catalyst_pareto.csv` (dashed blue Pareto staircase, 11 non-dominated runs); solid blue circles are the 15 sequential `ehvi_loop` proposals warm-started via `X0, Y0`, pushing the red 40-run Pareto staircase outward into both the high-conversion corner [up to $0.8643$ conversion] and the low-cost corner [down to $0.2253$ cost] while filling the intermediate knee. Panel **(b)** tracks the corresponding monotone hypervolume expansion at reference $\mathbf{r} = [0.0, 1.2]$ from $0.5762$ at run 25 to $0.6280$ at run 40.
+# - **Figure 2 (`ch12_catalyst_pareto`):** Panel **(a)** plots physical catalyst performance (`conversion` on the horizontal axis to maximize, `cost` on the vertical axis to minimize). Grey markers are the 25 historical runs loaded from `catalyst_pareto.csv` (dashed blue Pareto staircase, 11 non-dominated runs); solid blue circles are the 15 sequential `ehvi_loop` proposals warm-started via `X0, Y0`, pushing the red 40-run Pareto staircase outward into both the high-conversion corner (up to $0.8643$ conversion) and the low-cost corner (down to $0.2253$ cost) while filling the intermediate knee. Panel **(b)** tracks the corresponding monotone hypervolume expansion at reference $\mathbf{r} = [0.0, 1.2]$ from $0.5762$ at run 25 to $0.6280$ at run 40.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -338,14 +338,14 @@ print(
 # ### Key Takeaways
 # 1. **Pareto compliance of hypervolume:** Hypervolume strictly increases whenever a new observation dominates previously uncovered objective space below $\mathbf{r}$, making Expected Hypervolume Improvement a principled multi-objective generalization of Expected Improvement.
 # 2. **Reference filtering before Monte Carlo bounding boxes:** Out-of-reference observations $(\mathbf{y} \not< \mathbf{r})$ must be removed *before* forming the Monte Carlo sampling box $[\mathbf{l}, \mathbf{r}]$ so outliers cannot distort box dimensions or dominance counts.
-# 3. **EHVI vs. ParEGO trade-off:** EHVI fits $M$ independent GPs and targets front gaps directly in low-$M$ problems $(M \in \{2, 3\})$, whereas ParEGO's randomized augmented Chebyshev scalarization $(\rho = 0.05)$ requires only one scalar GP fit per step and reaches non-convex fronts cleanly.
+# 3. **EHVI vs. ParEGO trade-off:** EHVI fits $M$ independent GPs and targets front gaps directly for small objective counts $(M \in \{2, 3\})$, whereas ParEGO's randomized augmented Chebyshev scalarization $(\rho = 0.05)$ requires only one scalar GP fit per step and reaches non-convex fronts cleanly.
 #
 # ### Self-Check Questions
 # > **Question 1:** Why does ParEGO use $\max_j w_j \tilde{y}_j + \rho \sum_j w_j \tilde{y}_j$ with $\rho = 0.05$ instead of either pure linear scalarization $\sum_j w_j \tilde{y}_j$ or pure Chebyshev $\max_j w_j \tilde{y}_j$ $(\rho = 0)$?  
-# > **Answer:** Pure linear scalarization has flat hyperplane level sets whose supporting tangents can never touch points inside non-convex (concave under minimization) dents of a Pareto front. Pure Chebyshev $(\rho = 0)$ has right-angle L-shaped level sets that reach non-convex dents, but its flat axis-parallel edges assign identical scalar values to weakly dominated points [for example, $[0.4, 0.5]$ and $[0.4, 0.4]$ under weights $[0.8, 0.2]$]. Adding $\rho \sum_j w_j \tilde{y}_j$ tilts the L-edges slightly so strict Pareto improvements always strictly decrease $s_{\mathbf{w}}(\tilde{\mathbf{y}})$.
+# > **Answer:** Pure linear scalarization has flat hyperplane level sets whose supporting tangents can never touch points inside non-convex (concave under minimization) dents of a Pareto front. Pure Chebyshev $(\rho = 0)$ has right-angle L-shaped level sets that reach non-convex dents, but its flat axis-parallel edges assign identical scalar values to weakly dominated points (for example, $[0.4, 0.5]$ and $[0.4, 0.4]$ under weights $[0.8, 0.2]$ on the normalized cube). Adding $\rho \sum_j w_j \tilde{y}_j$ tilts the L-edges slightly so strict Pareto improvements always strictly decrease $s_{\mathbf{w}}(\tilde{\mathbf{y}})$.
 #
 # > **Question 2:** Suppose an observation has $\mathbf{y} = [-0.95, 1.45]$ while the reference point is $\mathbf{r} = [0.0, 1.20]$. How much hypervolume does $\mathbf{y}$ contribute to $\operatorname{HV}(\mathbf{Y}, \mathbf{r})$, and what happens if $\mathbf{y}$ is left inside the bounding-box calculation `lo = Y.min(axis=0)`?  
-# > **Answer:** Because $y_2 = 1.45 > r_2 = 1.20$, the rectangle $[\mathbf{y}, \mathbf{r}]$ is empty in coordinate 2, so $\mathbf{y}$ contributes *zero* hypervolume below $\mathbf{r}$. Leaving $\mathbf{y}$ inside `Y.min(axis=0)` pulls $l_1$ down to $-0.95$, expanding the Monte Carlo sampling box into regions where no valid point dominates up to $\mathbf{r}$ and inflating sampling variance [or, if all points exceed $r_2$, making $r_2 - l_2 < 0$].
+# > **Answer:** Because $y_2 = 1.45 > r_2 = 1.20$, the rectangle $[\mathbf{y}, \mathbf{r}]$ is empty in coordinate 2, so $\mathbf{y}$ contributes *zero* hypervolume below $\mathbf{r}$. Leaving $\mathbf{y}$ inside `Y.min(axis=0)` pulls $l_1$ down to ${-0.95}$, expanding the Monte Carlo sampling box into regions where no valid point dominates up to $\mathbf{r}$ and inflating sampling variance (or, if all points exceed $r_2$, making $r_2 - l_2 < 0$ unphysically).
 
 # %% [markdown]
 # ## 6. Exercises
@@ -354,4 +354,4 @@ print(
 #
 # 1. **Warm-Started EHVI vs. Warm-Started ParEGO on `catalyst_pareto.csv`:** Starting from the 25 logged runs in `catalyst_pareto.csv`, compare `multiobjective.ehvi_loop` and `multiobjective.parego` for $n_{\text{iter}} = 10$ sequential evaluations across 3 random seeds (`R(10)` through `R(12)`), evaluating hypervolume consistently at the fixed reference $\mathbf{r} = [0.0, 1.2]$. Compare median final hypervolume, median Pareto-set cardinality, and wall-clock runtime.
 # 2. **Normalized Ideal-Point Knee Selection on the Expanded Catalyst Front:** From the 35-run warm-started catalyst Pareto front, normalize the non-dominated objective vectors onto $[0, 1]^2$ using the front's empirical nadir and utopian bounds, locate the *knee design* minimizing Euclidean distance to the utopian origin $(0, 0)$, and report its physical operating inputs `(loading, temperature, residence)` alongside its noise-free conversion and cost.
-# 3. **3-Objective Extruded Hypervolume Identity Check:** Construct a 2-D non-dominated set $\mathbf{Y}_2 \in \mathbb{R}^{4 \times 2}$ below $\mathbf{r}_2 = [4.0, 4.0]$ and extrude it into 3-D by appending a constant third objective $y_{i,3} = c_3 = 1.0$ with reference $\mathbf{r}_3 = [4.0, 4.0, 3.0]$ [plus an out-of-reference outlier $[-2.0, 0.5, 3.8]$]. Implement 3-D reference-filtered Monte Carlo hypervolume from scratch and verify that it equals the exact extruded analytical prism volume $(r_{3,3} - c_3) \operatorname{HV}_2(\mathbf{Y}_2, \mathbf{r}_2)$ within $1\%$ relative error while rejecting the outlier.
+# 3. **3-Objective Extruded Hypervolume Identity Check:** Construct a 2-D non-dominated set $\mathbf{Y}_2 \in \mathbb{R}^{4 \times 2}$ below $\mathbf{r}_2 = [4.0, 4.0]$ and extrude it into 3-D by appending a constant third objective $y_{i,3} = c_3 = 1.0$ with reference $\mathbf{r}_3 = [4.0, 4.0, 3.0]$ (plus an out-of-reference outlier at $[-2.0, 0.5, 3.8]$ outside the third coordinate). Implement 3-D reference-filtered Monte Carlo hypervolume from scratch and verify that it equals the exact extruded analytical prism volume $(r_{3,3} - c_3) \operatorname{HV}_2(\mathbf{Y}_2, \mathbf{r}_2)$ within $1\%$ relative error while rejecting the outlier.

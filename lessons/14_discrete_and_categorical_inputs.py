@@ -1,15 +1,15 @@
 # %% [markdown]
-# # Chapter 14 · Discrete, Categorical, and Log-Scaled Inputs
+# # 14 · Discrete, Categorical, and Log-Scaled Inputs
 #
-# **Companion Book / Course:** *Engineering Bayesian Optimisation* (v1.0.0) — Part II: Extensions to Engineering Workflows  
-# **Prerequisites:** [Chapter 03 (Kernels and Priors)](./03_kernels_and_priors.ipynb), [Chapter 05 (The Bayesian Optimisation Loop)](./05_the_bo_loop.ipynb), [Chapter 11 (Unknown Constraints)](./11_unknown_constraints.ipynb)  
+# **Course:** *Bayesian Optimization from Scratch in Python* — Part IV: Engineering Extensions  
+# **Prerequisites:** [Chapter 02 (Kernels and What They Assume)](02_kernels_and_what_they_assume.ipynb), [Chapter 05 (The Loop in One Dimension)](05_the_loop_in_one_dimension.ipynb), [Chapter 11 (Unknown Constraints)](11_unknown_constraints.ipynb)  
 # **Estimated Study Time:** 65 minutes
 #
 # ---
 #
 # ## 1. Learning Objectives and Engineering Context
 #
-# Real engineering design tables mix heterogeneous variable types. A catalytic process table combines continuous reactor temperature, a solvent concentration spanning four orders of magnitude [$10^{-4}$ to $10^{-1}\text{ mol L}^{-1}$], an integer number of distillation stages, and an unordered categorical metal choice $\{\text{Pd}, \text{Pt}, \text{Ni}, \text{Cu}, \text{Ru}\}$. Similarly, neural-network hyperparameter tuning combines a log-scaled learning rate, power-of-two mini-batch sizes $\{16, 32, \dots, 512\}$, continuous dropout rate, and divergent runs that blow up when the step size exceeds stability limits.
+# Real engineering design tables mix heterogeneous variable types. A catalytic process table combines continuous reactor temperature, a solvent concentration spanning four orders of magnitude (from $10^{-4}$ to $10^{-1}\text{ mol L}^{-1}$ in molarity), an integer number of distillation stages, and an unordered categorical metal choice $\{\text{Pd}, \text{Pt}, \text{Ni}, \text{Cu}, \text{Ru}\}$. Similarly, neural-network hyperparameter tuning combines a log-scaled learning rate, power-of-two mini-batch sizes $\{16, 32, \dots, 512\}$, continuous dropout rate, and divergent runs that blow up when the step size exceeds stability limits.
 #
 # Applying a stationary isotropic Gaussian process directly to raw mixed coordinates fails in three distinct ways: linear lengthscales compress lower decades of positive rate parameters into a tiny corner, naive post-hoc rounding of continuous acquisition maximizers can stall repeatedly at an already-evaluated integer grid node, and integer-coding unordered categories imposes spurious midpoint relationships. When the search space is further dominated by sharp axis-aligned thresholds or conditional variables, tree-ensemble surrogates such as SMAC's Random Forest provide a non-stationary alternative.
 #
@@ -23,26 +23,26 @@
 # ## 2. Physical Principles and Mathematical Formulation
 #
 # ### 2.1 Log-Scale Warping for Multi-Decade Positive Variables
-# Stationary kernels $k(x, x') = \kappa(\lvert x - x' \rvert / \ell)$ assume constant spatial frequency across the domain. For a positive rate parameter $x \in [x_{\min}, x_{\max}]$ spanning several decades [such as learning rate $\eta \in [10^{-4}, 10^{-1}]$ or reaction rate constant $k_0$], physical sensitivity depends on *relative ratios* $x' / x$ rather than absolute differences $x' - x$: doubling $\eta$ from $10^{-4}$ to $2 \times 10^{-4}$ has a comparable dynamical effect to doubling $\eta$ from $10^{-2}$ to $2 \times 10^{-2}$, yet their linear separations differ by $100\times$. `constraints.LogTransform(x_min, x_max)` maps $[x_{\min}, x_{\max}] \leftrightarrow [0, 1]$ bijectively via
+# Stationary kernels $k(x, x') = \kappa(\lvert x - x' \rvert / \ell)$ assume constant spatial frequency across the domain. For a positive rate parameter $x \in [x_{\min}, x_{\max}]$ spanning several decades (such as learning rate $\eta \in [10^{-4}, 10^{-1}]$ or reaction rate constant $k_0$ in Arrhenius kinetics), physical sensitivity depends on *relative ratios* $x' / x$ rather than absolute differences $x' - x$: doubling $\eta$ from $10^{-4}$ to $2 \times 10^{-4}$ has a comparable dynamical effect to doubling $\eta$ from $10^{-2}$ to $2 \times 10^{-2}$, yet their linear separations differ by $100\times$. `constraints.LogTransform(x_min, x_max)` maps $[x_{\min}, x_{\max}] \leftrightarrow [0, 1]$ bijectively via
 #
 # $$u = \frac{\ln x - \ln x_{\min}}{\ln x_{\max} - \ln x_{\min}} \in [0, 1], \qquad x(u) = \exp\left(\ln x_{\min} + u(\ln x_{\max} - \ln x_{\min})\right)$$
 #
 # In warped coordinate $u$, a stationary kernel becomes a scale-invariant function of $\lvert \ln(x' / x) \rvert$: equal multiplicative ratios map to equal Euclidean steps $\Delta u$.
 #
 # ### 2.2 Discrete Grids and Why Naive Post-Hoc Rounding Cycles
-# Suppose an input takes values on a discrete grid $\mathcal{G} = \{g_1, \dots, g_M\}$ [for example, powers of two $B = 2^k$ with $k \in \{4, 5, 6, 7, 8, 9\}$]. A tempting shortcut maximizes a continuous GP acquisition $\alpha_{\text{cont}}(u)$ over $u \in [0, 1]$ and rounds the continuous maximizer afterward: $g_{\text{next}} = \operatorname{round}_{\mathcal{G}}(u^{\ast})$.
+# Suppose an input takes values on a discrete grid $\mathcal{G} = \{g_1, \dots, g_M\}$ (for example, powers of two $B = 2^k$ with $k \in \{4, 5, 6, 7, 8, 9\}$ for mini-batch size). A tempting shortcut maximizes a continuous GP acquisition $\alpha_{\text{cont}}(u)$ over $u \in [0, 1]$ and rounds the continuous maximizer afterward: $g_{\text{next}} = \operatorname{round}_{\mathcal{G}}(u^{\ast})$.
 #
-# **Why post-hoc rounding stalls:** Suppose grid node $g_k \in \mathcal{G}$ has already been evaluated noiselessly [$\sigma(g_k) = 0$, so $\operatorname{EI}(g_k) = 0$]. Inside the Voronoi rounding cell $\mathcal{V}_k = (g_k - \Delta / 2, g_k + \Delta / 2)$, any off-grid point $u \neq g_k$ has strictly positive GP predictive uncertainty $\sigma(u) > 0$. Whenever $g_k$ sits in a steep basin with $\mu(u) \approx f_{\min}$, $\operatorname{EI}(u)$ attains local peaks at off-grid points $u^{\ast} \in \mathcal{V}_k \setminus \{g_k\}$. If those peaks exceed $\operatorname{EI}$ on unvisited grid nodes, continuous optimization returns $u^{\ast} \in \mathcal{V}_k$, and post-hoc rounding snaps $u^{\ast} \mapsto g_k$ — re-evaluating the *exact same grid point* indefinitely without altering the posterior on $\mathcal{G}$. Evaluating the acquisition *exclusively on valid discrete grid points* [or embedding the decoder inside the acquisition evaluation so $\tilde{\alpha}(u) = \alpha(\operatorname{round}_{\mathcal{G}}(u))$] sets $\tilde{\alpha}(u) = \operatorname{EI}(g_k) = 0$ across the entire cell $\mathcal{V}_k$, preventing duplicate cycling identically.
+# **Why post-hoc rounding stalls:** Suppose grid node $g_k \in \mathcal{G}$ has already been evaluated noiselessly (giving $\sigma(g_k) = 0$ and $\operatorname{EI}(g_k) = 0$ at that node). Inside the Voronoi rounding cell $\mathcal{V}_k = (g_k - \Delta / 2, g_k + \Delta / 2)$, any off-grid point $u \neq g_k$ has strictly positive GP predictive uncertainty $\sigma(u) > 0$. Whenever $g_k$ sits in a steep basin with $\mu(u) \approx f_{\min}$, $\operatorname{EI}(u)$ attains local peaks at off-grid points $u^{\ast} \in \mathcal{V}_k \setminus \{g_k\}$. If those peaks exceed $\operatorname{EI}$ on unvisited grid nodes, continuous optimization returns $u^{\ast} \in \mathcal{V}_k$, and post-hoc rounding snaps $u^{\ast} \mapsto g_k$ — re-evaluating the *exact same grid point* indefinitely without altering the posterior on $\mathcal{G}$. Evaluating the acquisition *exclusively on valid discrete grid points* (or embedding the decoder inside the acquisition evaluation so $\tilde{\alpha}(u) = \alpha(\operatorname{round}_{\mathcal{G}}(u))$ piecewise) sets $\tilde{\alpha}(u) = \operatorname{EI}(g_k) = 0$ across the entire cell $\mathcal{V}_k$, preventing duplicate cycling identically.
 #
 # ### 2.3 Unordered Categorical Inputs and ARD One-Hot Kernels
 # Assigning integer labels $c \in \{0, 1, \dots, K - 1\}$ to an unordered catalyst family $\{\text{Pd}, \text{Pt}, \text{Ni}, \text{Cu}, \text{Ru}\}$ forces a 1-D kernel to assume category $1$ lies geometrically between $0$ and $2$. One-hot encoding embeds category $c$ as standard basis vector $\mathbf{e}_c \in \{0, 1\}^K$. Under an Automatic Relevance Determination (ARD) kernel with category lengthscales $\ell_1, \dots, \ell_K$, the squared scaled distance between two categories is
 #
 # $$d_{\text{ARD}}^2(\mathbf{e}_c, \mathbf{e}_{c'}) = \sum_{j=1}^K \frac{(e_{c,j} - e_{c',j})^2}{\ell_j^2} = \begin{cases} 0, & c = c' \\ \ell_c^{-2} + \ell_{c'}^{-2}, & c \neq c' \end{cases}$$
 #
-# Every distinct pair is separated symmetrically without artificial ordering, and a large lengthscale $\ell_c$ allows category $c$ to share information broadly while a short $\ell_{c'}$ isolates an outlier category $c'$. When optimizing continuously over $[0, 1]^K$, decoding via $c = \arg\max_{1 \le j \le K} u_j$ [or optimizing directly over the $K$ exact vertices $\mathbf{e}_1, \dots, \mathbf{e}_K$ for small $K$] produces valid category proposals.
+# Every distinct pair is separated symmetrically without artificial ordering, and a large lengthscale $\ell_c$ allows category $c$ to share information broadly while a short $\ell_{c'}$ isolates an outlier category $c'$. When optimizing continuously over $[0, 1]^K$, decoding via $c = \arg\max_{1 \le j \le K} u_j$ (or optimizing directly over the $K$ exact vertices $\mathbf{e}_1, \dots, \mathbf{e}_K$ for small $K$ values) produces valid category proposals.
 #
 # ### 2.4 SMAC Random-Forest Surrogate and Law of Total Variance
-# When objectives exhibit sharp step discontinuities or conditional hierarchies [parameter $x_2$ is active only if $x_1 > 0.5$ or if solver choice $c = \text{Adam}$], smooth Matérn kernels smear jumps across lengthscale $\ell$. Sequential Model-based Algorithm Configuration (SMAC; Hutter, Hoos & Leyton-Brown 2011) replaces the GP with an ensemble of $B$ bootstrapped axis-aligned regression trees. Let tree $b \in \{1,\dots,B\}$ route query $\mathbf{x}$ to leaf $L_b(\mathbf{x})$, whose bootstrap training responses have sample mean $\mu_b(\mathbf{x})$ and **within-leaf empirical variance** $\sigma_b^2(\mathbf{x})$. Treating the forest predictive density as an equally weighted $B$-component Gaussian mixture $p(y \mid \mathbf{x}) = B^{-1} \sum_{b=1}^B \mathcal{N}(y; \mu_b(\mathbf{x}), \sigma_b^2(\mathbf{x}))$, the **law of total variance** $\operatorname{Var}(Y) = \mathbb{E}[\operatorname{Var}(Y \mid B)] + \operatorname{Var}(\mathbb{E}[Y \mid B])$ yields
+# When objectives exhibit sharp step discontinuities or conditional hierarchies (where parameter $x_2$ is active only if $x_1 > 0.5$ or if solver choice $c = \text{Adam}$ holds), smooth Matérn kernels smear jumps across lengthscale $\ell$. Sequential Model-based Algorithm Configuration (SMAC; Hutter, Hoos & Leyton-Brown 2011) replaces the GP with an ensemble of $B$ bootstrapped axis-aligned regression trees. Let tree $b \in \{1,\dots,B\}$ route query $\mathbf{x}$ to leaf $L_b(\mathbf{x})$, whose bootstrap training responses have sample mean $\mu_b(\mathbf{x})$ and **within-leaf empirical variance** $\sigma_b^2(\mathbf{x})$. Treating the forest predictive density as an equally weighted Gaussian mixture of $B$ leaf components $p(y \mid \mathbf{x}) = B^{-1} \sum_{b=1}^B \mathcal{N}(y; \mu_b(\mathbf{x}), \sigma_b^2(\mathbf{x}))$, the **law of total variance** $\operatorname{Var}(Y) = \mathbb{E}[\operatorname{Var}(Y \mid B)] + \operatorname{Var}(\mathbb{E}[Y \mid B])$ yields
 #
 # $$\mu(\mathbf{x}) = \frac{1}{B}\sum_{b=1}^B \mu_b(\mathbf{x}), \qquad \sigma^2(\mathbf{x}) = \frac{1}{B}\sum_{b=1}^B \sigma_b^2(\mathbf{x}) + \left(\frac{1}{B}\sum_{b=1}^B \mu_b(\mathbf{x})^2 - \mu(\mathbf{x})^2\right) = \frac{1}{B}\sum_{b=1}^B \left(\mu_b(\mathbf{x})^2 + \sigma_b^2(\mathbf{x})\right) - \mu(\mathbf{x})^2$$
 #
@@ -62,7 +62,7 @@
 #
 # Before running high-level loops, we verify three core mechanisms in NumPy:
 # 1. **Exact bijective log/discrete encoding:** `LogTransform` and power-of-two exponent mapping invert all 40 historical rows of `hyperparam_log.csv` to machine precision.
-# 2. **Post-hoc rounding cycling proof:** On a 1-D integer-grid objective $f(k) = (k - 3.2)^2$ $(k \in \{0, 1, \dots, 6\})$ where $k \in \{0, 3, 6\}$ have already been evaluated noiselessly, continuous maximization of $\operatorname{EI}(x)$ over $x \in [0, 6]$ lands at an off-grid point $x^{\ast} \approx 3.35 \in (2.5, 3.5)$, whose post-hoc integer rounding `round(x*) == 3` re-selects the *already-observed* point $k = 3$ (`EI(3) == 0`), whereas grid-restricted acquisition evaluation cleanly selects the unvisited optimal neighbor $k = 4$ [or $k = 2$].
+# 2. **Post-hoc rounding cycling proof:** On a 1-D integer-grid objective $f(k) = (k - 3.22)^2$ $(k \in \{0, 1, \dots, 6\})$ where $k \in \{0, 3, 6\}$ have already been evaluated noiselessly, continuous maximization of $\operatorname{EI}(x)$ over $x \in [0, 6]$ lands at an off-grid point $x^{\ast} \approx 3.31 \in (2.5, 3.5)$, whose post-hoc integer rounding `round(x*) == 3` re-selects the *already-observed* point $k = 3$ (`EI(3) == 0`), whereas grid-restricted acquisition evaluation cleanly selects the unvisited optimal neighbor $k = 4$ (or $k = 2$ nearby).
 # 3. **SMAC law-of-total-variance decomposition:** Extracting $(\mu_b(\mathbf{x}), \sigma_b^2(\mathbf{x}))$ directly from the leaves of `forest.RandomForest` confirms that total variance equals `mean(within_leaf_var) + var(tree_means)` to $< 10^{-14}$ and strictly exceeds naive between-tree variance wherever leaves are non-constant.
 #
 # > **Numerical Watch-Outs:**
@@ -157,7 +157,7 @@ print(
 # %% [markdown]
 # ## 4. Library Workflow and Publication Visuals
 #
-# ### 4.1 Warm-Starting Hyperparameter Optimisation from `hyperparam_log.csv`
+# ### 4.1 Warm-Starting Hyperparameter Optimization from `hyperparam_log.csv`
 # Inspecting the 40 historical trials in `hyperparam_log.csv` reveals that 38 runs converged (`status == "ok"`, best `val_loss = 0.2004`) while 2 runs at high learning rate and small batch size diverged (`status == "diverged"`, `val_loss = 2.0000`, corresponding to the instability region $\eta > 0.05$ and $B < 64$ in `models.hyperparameter_loss`). Rather than discarding the 40 historical trials, we warm-start 20 sequential trials (`n_iter=20`, 60 total trials) directly from `(U0_hl, y0_hl)` using `forest.forest_bo` — whose axis-aligned splits naturally isolate the $\eta > 0.05, B < 64$ divergence cliff — and compare against warm-started log-warped GP-BO with adaptive failure capping (Figure 1).
 
 # %%
@@ -255,8 +255,8 @@ axes[1].plot(trials_ax[39:], best_rf_curve[39:], "-", color=COLORS["carmine"], l
 axes[1].plot(trials_ax[39:], best_gp_curve[39:], "--", color=COLORS["cobalt"], lw=1.7, label="Warm-started capped GP-BO")
 axes[1].axhline(0.2000, color="black", ls=":", lw=1.2, label="Noise-free optimum (0.2000)")
 axes[1].axvline(40.5, color="#666666", ls="--", lw=1.0)
-axes[1].set_ylim(0.180, 0.255)
-axes[1].set_xlabel("Trial index (1--40 logged, 41--60 sequential BO)")
+axes[1].set_ylim(0.172, 0.255)
+axes[1].set_xlabel("Trial index (1–40 logged, 41–60 BO)")
 axes[1].set_ylabel("Running minimum validation loss")
 axes[1].set_title("Warm-Started 60-Trial Progression")
 axes[1].legend(loc="upper right", fontsize=7.2)
@@ -279,7 +279,7 @@ print(
 
 # %% [markdown]
 # ### 4.2 Categorical Catalyst Selection and Conditional Hierarchies
-# Finally, we test ARD one-hot encoding on a mixed continuous-temperature plus 5-catalyst reaction landscape [$T \in [0, 1]$, $c \in \{\text{Pd}, \text{Pt}, \text{Ni}, \text{Cu}, \text{Ru}\}$ with global optimum at $\text{Pt}, T = 0.60$, objective $-0.300$], and compare GP-BO against SMAC Random-Forest BO across 4 seeds on a strongly discontinuous multi-branch conditional surface where downstream variables activate only along specific discrete branches (Figure 2).
+# Finally, we test ARD one-hot encoding on a mixed continuous-temperature plus 5-catalyst reaction landscape (with temperature $T \in [0, 1]$ and metal $c \in \{\text{Pd}, \text{Pt}, \text{Ni}, \text{Cu}, \text{Ru}\}$, attaining its global minimum of ${-0.300}$ at $T = 0.60$ on Pt), and compare GP-BO against SMAC Random-Forest BO across 6 seeds on a strongly discontinuous multi-branch conditional surface where downstream variables activate only along specific discrete branches (Figure 2).
 
 # %%
 catalysts = ["Pd", "Pt", "Ni", "Cu", "Ru"]
@@ -345,7 +345,7 @@ panel_label(axes[0], "(a)")
 # Panel (b): 6-seed final regret comparison on the 4-branch conditional discontinuous hierarchy
 positions = [0, 1, 2]
 bp_data = [gp_hier_vals, rf_hier_vals, rnd_hier_vals]
-bplot = axes[1].boxplot(bp_data, positions=positions, widths=0.45, patch_artist=True)
+bplot = axes[1].boxplot(bp_data, positions=positions, widths=0.45, patch_artist=True, showfliers=False)
 for patch, col in zip(bplot["boxes"], [COLORS["ice"], COLORS["peach"], "#e5e5e5"]):
     patch.set_facecolor(col)
     patch.set_edgecolor("black")
@@ -373,14 +373,14 @@ print(
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
-# - **Figure 1 (`ch14_hyperparam_warmstart`):** Panel **(a)** plots the 38 converged validation losses from `hyperparam_log.csv` (blue circles) against $\log_{10} \eta$ alongside the exact 1-D analytical slice at $B = 64, \text{dropout} = 0.3$ (black dashed curve); red upward triangles indicate the two diverged high-learning-rate trials (`val_loss = 2.0`), and the yellow star marks the warm-started recommendation at the bottom of the quadratic log-learning-rate bowl [$\log_{10} \eta^{\ast} = -2.5$, $\eta^{\ast} \approx 3.16 \times 10^{-3}$]. Panel **(b)** plots the running best observed validation loss across the 40 historical CSV trials (left of vertical dashed line) followed by 20 genuinely warm-started trials (41--60) for both Random-Forest BO and failure-capped GP-BO.
+# - **Figure 1 (`ch14_hyperparam_warmstart`):** Panel **(a)** plots the 38 converged validation losses from `hyperparam_log.csv` (blue circles) against $\log_{10} \eta$ alongside the exact 1-D analytical slice at $B = 64, \text{dropout} = 0.3$ (black dashed curve); red upward triangles indicate the two diverged high-learning-rate trials (`val_loss = 2.0`), and the yellow star marks the warm-started recommendation near the bottom of the quadratic log-learning-rate bowl (centered at $\log_{10} \eta^{\ast} = -2.5$, or $\eta^{\ast} \approx 3.16 \times 10^{-3}$ in physical units). Panel **(b)** plots the running best observed validation loss across the 40 historical CSV trials (left of vertical dashed line) followed by 20 genuinely warm-started trials (41–60) for both Random-Forest BO and failure-capped GP-BO.
 # - **Figure 2 (`ch14_categorical_and_forest`):** Panel **(a)** shows how ARD one-hot GP-BO distributes 25 sequential queries across the five unordered catalysts after 15 random initial trials, rapidly concentrating evaluations on the optimal `Pt` catalyst (red bar). Panel **(b)** compares 6-seed final objective distributions on the 4-branch discontinuous conditional hierarchy against Random Search: axis-aligned SMAC Random-Forest splits isolate the active `mode == 2, u_1 > 0.60` sub-basin cleanly without gradient inner solves or $O(n^3)$ Cholesky factorizations, outperforming Random Search by a wide margin.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
 #
 # ### Key Takeaways
-# 1. **Input warping restores stationarity:** Positive multi-decade rate inputs [$\eta, k_0$, concentrations] must be mapped to $[0, 1]$ via `LogTransform` so a single stationary lengthscale models relative ratios uniformly across orders of magnitude.
+# 1. **Input warping restores stationarity:** Positive multi-decade rate inputs (such as $\eta$, $k_0$, and molar concentrations) must be mapped to $[0, 1]$ via `LogTransform` so a single stationary lengthscale models relative ratios uniformly across orders of magnitude.
 # 2. **Grid-aware acquisition avoids post-hoc rounding traps:** Rounding a continuous acquisition maximizer after optimization can snap off-grid EI peaks repeatedly back onto an already-evaluated discrete point; evaluating acquisition candidates directly on valid decoded grid configurations prevents duplicate cycling.
 # 3. **ARD one-hot vs. SMAC Random Forests:** ARD one-hot encoding handles small unordered categorical sets smoothly inside a GP, whereas SMAC's Random Forest — using total mixture variance $\sigma^2(\mathbf{x}) = B^{-1}\sum_b (\mu_b^2 + \sigma_b^2) - \mu^2$ — excels when threshold cliffs and conditional hierarchies violate smooth stationary priors.
 #
@@ -396,6 +396,6 @@ print(
 #
 # Complete worked solutions with self-verifying assertions and figures are provided in [Worked Solutions](../solutions/14_solutions.ipynb).
 #
-# 1. **Integer Coding vs. ARD One-Hot Encoding Under Adversarial Category Ordering:** Permute the five catalysts into the adversarial order `["Ni", "Pt", "Cu", "Ru", "Pd"]` so optimal `Pt` $(-0.30)$ is sandwiched directly between the two worst catalysts `Ni` $(+1.20)$ and `Cu` $(+0.80)$. Compare 1-D integer-encoded GP-BO against 5-column ARD one-hot GP-BO [$n_{\text{init}} = 4$, $n_{\text{iter}} = 18$] across 5 seeds (`R(0)` through `R(4)`), reporting median best objective value and success rate of identifying `Pt`.
+# 1. **Integer Coding vs. ARD One-Hot Encoding Under Adversarial Category Ordering:** Permute the five catalysts into the adversarial order `["Ni", "Pt", "Cu", "Ru", "Pd"]` so optimal `Pt` $(-0.30)$ is sandwiched directly between the two worst catalysts `Ni` $(+1.20)$ and `Cu` $(+0.80)$. Compare 1-D integer-encoded GP-BO against 5-column ARD one-hot GP-BO (with $n_{\text{init}} = 4$ and $n_{\text{iter}} = 18$ iterations) across 5 seeds (`R(0)` through `R(4)`), reporting median best objective value and success rate of identifying `Pt`.
 # 2. **Handling Diverged Trials (`val_loss == 2.0`) When Warm-Starting `hyperparam_log.csv`:** Starting from all 40 logged trials in `hyperparam_log.csv`, compare three 20-step sequential GP-BO strategies (`R(20)`): (A) passing raw `val_loss = 2.0` penalties directly into one GP, (B) adaptive modest capping at `max(converged) + 0.15`, and (C) fitting a $\operatorname{PoF}$ failure-classifier GP on all trials (`-1` converged, `+1` diverged) paired with an objective GP trained *exclusively on converged trials* via Expected Feasible Improvement. Report raw best observed validation loss, posterior-mean recommended noise-free loss, and newly triggered diverged trials.
 # 3. **Implement Bagged Regression Trees With Law-of-Total-Variance Uncertainty From Scratch:** Write a recursive axis-aligned regression tree in pure NumPy storing both leaf mean $\mu_b$ and within-leaf variance $\sigma_b^2$, bag $B = 25$ bootstrap trees (`max_features = d`), and verify its test RMSE and law-of-total-variance predictive standard deviation against `forest.RandomForest(n_trees=25, min_leaf=3, max_features=3)` on a 3-D conditional function.

@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 18 — Comparing Optimisers Fairly
+# # 18 · Comparing Optimizers Fairly
 #
 # ## 1. Learning Objectives and Engineering Context
 #
@@ -10,7 +10,7 @@
 # **Learning objectives**
 #
 # - **Conceptual:** Design fair matched-budget multi-seed benchmark studies, distinguish paired shared-design protocols from unpaired comparisons, and read data profiles and performance profiles accurately without overstating baseline failures.
-# - **Algorithmic:** Implement exact sign-enumeration Wilcoxon signed-rank tests, Holm-Bonferroni step-down $p$-value adjustment, Moré-Wild data profiles $d_a(\kappa; \tau)$, and Dolan-Moré performance profiles $\rho_a(\alpha; \tau)$ from scratch in NumPy.
+# - **Algorithmic:** Implement exact sign-enumeration Wilcoxon signed-rank tests, Holm-Bonferroni step-down $p$ value adjustment, Moré-Wild data profiles $d_a(\kappa; \tau)$, and Dolan-Moré performance profiles $\rho_a(\alpha; \tau)$ from scratch in NumPy.
 # - **Verification:** Cross-verify custom statistical routines against `scipy.stats`, execute an eight-seed three-problem benchmark (`24` problem-seed instances) comparing `BO-EI`, `BO-LCB`, `CMA-ES`, restarted `Nelder-Mead`, and `Random Search`, and report exact solved fractions truthfully across regret gates $\tau = 10^{-1}$ and $\tau = 10^{-2}$.
 #
 # **Prerequisites:** Chapters 05–08 and 17. **Estimated study time:** 60 min.
@@ -43,7 +43,7 @@ from engbayesopt import (
 #
 # $$t_{a,i}(\tau) = \min\bigl\{1 \le t \le B : r_{a,i}(t) \le \tau\bigr\}, \qquad \text{with } t_{a,i}(\tau) = \infty \text{ if } r_{a,i}(B) > \tau$$
 #
-# 1. **Data profile (Moré and Wild 2009):** Expressing evaluation cost in dimension-normalised simplex units $\kappa = t / (d_p + 1)$ (the cost of one $(d_p + 1)$-point finite-difference simplex), the data profile gives the empirical fraction of instances solved to tolerance $\tau$ within budget $\kappa(d_p + 1)$:
+# 1. **Data profile (Moré and Wild 2009):** Expressing evaluation cost in dimension-normalised simplex units $\kappa = t / (d_p + 1)$ (the cost of one finite-difference simplex of $d_p + 1$ points), the data profile gives the empirical fraction of instances solved to tolerance $\tau$ within budget $\kappa(d_p + 1)$:
 #
 #    $$d_a(\kappa; \tau) = \frac{1}{M}\sum_{i=(p,s)} \mathbb{I}\left(\frac{t_{a,i}(\tau)}{d_p + 1} \le \kappa\right)$$
 #
@@ -61,9 +61,9 @@ from engbayesopt import (
 #
 #   $$W^{+} = \sum_{s: \Delta_s > 0} R_s, \qquad W^{-} = \sum_{s: \Delta_s < 0} R_s, \qquad W^{+} + W^{-} = \frac{S'(S' + 1)}{2}$$
 #
-#   Under the symmetric null hypothesis $H_0$ that $\Delta_s$ is equally likely to be positive or negative, each of the $2^{S'}$ sign vectors has probability $2^{-S'}$. For directional alternative $H_1: r_A < r_B$ (so $\Delta_s < 0$ predominates and $W^{+}$ is small), the exact one-sided $p$-value is $\mathbb{P}_{H_0}(W^{+} \le w_{\text{obs}}^{+})$.
+#   Under the symmetric null hypothesis $H_0$ that $\Delta_s$ is equally likely to be positive or negative, each of the $2^{S'}$ sign vectors has probability $2^{-S'}$. For directional alternative $H_1: r_A < r_B$ (so $\Delta_s < 0$ predominates and $W^{+}$ is small), the exact one-sided $p$ value is $\mathbb{P}_{H_0}(W^{+} \le w_{\text{obs}}^{+})$.
 # - **Unpaired Wilcoxon rank-sum / Mann-Whitney $U$ test:** When runs cannot be paired by seed or initial design, pool all $S_A + S_B$ final regrets, assign joint ranks, and form $U_A = \sum_{s=1}^{S_A}\sum_{q=1}^{S_B} \mathbb{I}(r_{A,s} < r_{B,q}) + \frac{1}{2}\mathbb{I}(r_{A,s} = r_{B,q})$.
-# - **Holm-Bonferroni step-down multiplicity correction (Holm 1979):** Given $m$ hypothesis tests with sorted raw $p$-values $p_{(1)} \le p_{(2)} \le \dots \le p_{(m)}$, the step-down adjusted $p$-values
+# - **Holm-Bonferroni step-down multiplicity correction (Holm 1979):** Given $m$ hypothesis tests with sorted raw $p$ values $p_{(1)} \le p_{(2)} \le \dots \le p_{(m)}$, the step-down adjusted $p$ values
 #
 #   $$\tilde{p}_{(k)} = \min\left(1, \max_{1 \le j \le k} (m - j + 1) p_{(j)}\right), \qquad k = 1, \dots, m$$
 #
@@ -79,12 +79,12 @@ from engbayesopt import (
 # | $\kappa = t / (d_p + 1)$ | Dimension-normalised evaluation budget in simplex gradients | $[-]$ |
 # | $d_a(\kappa; \tau), \rho_a(\alpha; \tau)$ | Moré-Wild data profile and Dolan-Moré performance profile | $[0, 1]$ |
 # | $W^{+}, U_A$ | Paired Wilcoxon signed-rank sum and unpaired Mann-Whitney statistic | $[-]$ |
-# | $p_{(k)}, \tilde{p}_{(k)}$ | Ordered raw $p$-value and Holm-Bonferroni adjusted $p$-value across $m$ tests | $[0, 1]$ |
+# | $p_{(k)}, \tilde{p}_{(k)}$ | Ordered raw $p$ value and Holm-Bonferroni adjusted $p$ value across $m$ tests | $[0, 1]$ |
 
 # %% [markdown]
 # ## 3. Inside the Algorithm: Step-by-Step Verification and Numerical Watch-Outs
 #
-# Before launching the multi-optimiser suite, we implement exact sign-enumeration Wilcoxon signed-rank inference, Holm-Bonferroni step-down $p$-value adjustment, and Moré-Wild / Dolan-Moré profile builders in pure NumPy, verifying them against `scipy.stats.wilcoxon` and analytical profile identities.
+# Before launching the multi-optimiser suite, we implement exact sign-enumeration Wilcoxon signed-rank inference, Holm-Bonferroni step-down $p$ value adjustment, and Moré-Wild / Dolan-Moré profile builders in pure NumPy, verifying them against `scipy.stats.wilcoxon` and analytical profile identities.
 
 # %%
 def wilcoxon_signed_rank_exact(x_a, x_b, alternative: str = "less") -> dict:
@@ -185,8 +185,8 @@ assert np.allclose(adj_p_demo, expected_holm, atol=1e-12)
 # ### Numerical Watch-Outs
 #
 # 1. **Counting initial design points inside total budget $B$:** Giving GP-BO `n_init = 10` plus `n_iter = 40` (`50` evaluations) while granting `Random Search` or `CMA-ES` only `40` evaluations leaks $25\text{ \%}$ extra information into the surrogate. Always enforce $n_{\text{init}} + n_{\text{iter}} \equiv B$.
-# 2. **Restarting local baselines when they converge early:** Simplex methods such as `Nelder-Mead` can collapse onto a local minimum in $18$ evaluations out of a $36$-evaluation budget; restarting from fresh random points until $B$ evaluations are spent gives local search a fair multi-basin opportunity.
-# 3. **Sample-size floor for non-parametric rank tests:** With $S = 4$ seeds, the smallest possible two-sided exact Wilcoxon signed-rank $p$-value is $2 / 2^4 = 0.125 > 0.05$, making statistical significance mathematically impossible even when method $A$ wins every seed. At least $S \ge 6$ paired seeds (giving $1/2^6 = 0.0156$ one-sided and $0.0312$ two-sided) — and $S \ge 8$ when adjusting across $m \ge 3$ problems — are required for adequate power.
+# 2. **Restarting local baselines when they converge early:** Simplex methods such as `Nelder-Mead` can collapse onto a local minimum in $18$ evaluations out of a 36-evaluation budget; restarting from fresh random points until $B$ evaluations are spent gives local search a fair multi-basin opportunity.
+# 3. **Sample-size floor for non-parametric rank tests:** With $S = 4$ seeds, the smallest possible two-sided exact Wilcoxon signed-rank $p$ value is $2 / 2^4 = 0.125 > 0.05$, making statistical significance mathematically impossible even when method $A$ wins every seed. At least $S \ge 6$ paired seeds (giving $1/2^6 = 0.0156$ one-sided and $0.0312$ two-sided) — and $S \ge 8$ when adjusting across $m \ge 3$ problems — are required for adequate power.
 # 4. **Reading data-profile tails honestly:** Low-dimensional test functions (`d = 2`) occupy a substantial fraction of the domain volume within $30$ to $40$ uniform samples, so `Random Search` achieves a **non-zero** solved fraction at loose tolerances such as $\tau = 10^{-1}$; its weakness emerges sharply at tighter engineering tolerances such as $\tau = 10^{-2}$ and higher dimensions.
 
 # %% [markdown]
@@ -298,7 +298,7 @@ table(prof_rows, ["method", "solved @ tau=1e-1", "solved @ tau=1e-2", "fastest t
 assert solved_1e2["BO-EI"] > solved_1e2["CMA-ES"]
 assert solved_1e2["BO-EI"] > solved_1e2["Random"]
 
-fig, axes = figure(1, 2, width=10.2, height=3.7)
+fig, axes = figure(1, 2, width=7.2, height=3.1)
 cols_5 = palette(5)
 styles_5 = ("-", "--", "-.", ":", "-")
 ev_axis = np.arange(1, budget_b + 1)
@@ -313,37 +313,37 @@ for panel_idx, (fn, ax) in enumerate(zip(("branin", "hartmann3"), axes)):
             ax.fill_between(ev_axis, np.maximum(q25, 1e-6), np.maximum(q75, 1e-6), color=col, alpha=0.12)
     ax.set_xlabel("Cumulative evaluations $t$ [-]")
     ax.set_ylabel(f"Simple regret on {fn} [-]")
-    ax.legend(loc="lower left", fontsize=7.6)
-    panel_label(ax, "(a)" if panel_idx == 0 else "(b)", x=0.90, y=0.95)
+    ax.legend(loc="lower left", fontsize=7.2)
+    panel_label(ax, "(a)" if panel_idx == 0 else "(b)", x=0.88, y=0.95)
 
 show_figure(fig, "ch18_regret_trajectories")
 
-fig, axes = figure(1, 2, width=10.2, height=3.7)
+fig, axes = figure(1, 2, width=7.2, height=3.1)
 for (mn, col), ls in zip(zip(method_names, cols_5), styles_5):
     axes[0].step(kappa_grid, dp_1e2[mn], where="post", color=col, ls=ls, lw=1.7, label=mn)
     axes[1].step(alpha_grid, pp_1e2[mn], where="post", color=col, ls=ls, lw=1.7, label=mn)
 
 axes[0].set_xlim(0.5, 12.0)
 axes[0].set_ylim(-0.03, 1.05)
-axes[0].set_xlabel("Budget in simplex gradients $\\kappa = t / (d_p + 1)$ [-]")
-axes[0].set_ylabel("Solved fraction $d_a(\\kappa; \\tau = 10^{-2})$ [-]")
-axes[0].legend(loc="lower right", fontsize=7.8)
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+axes[0].set_xlabel("Simplex budget $\\kappa = t / (d_p + 1)$ [-]")
+axes[0].set_ylabel("Solved fraction $d_a(\\kappa; 10^{-2})$ [-]")
+axes[0].legend(loc="lower right", fontsize=7.2)
+panel_label(axes[0], "(a)", x=0.04, y=0.95)
 
 axes[1].set_xlim(1.0, 8.0)
 axes[1].set_ylim(-0.03, 1.05)
 axes[1].set_xlabel("Performance ratio $\\alpha = t_{a,i} / t_i^{\\min}$ [-]")
-axes[1].set_ylabel("Performance profile $\\rho_a(\\alpha; \\tau = 10^{-2})$ [-]")
-axes[1].legend(loc="lower right", fontsize=7.8)
-panel_label(axes[1], "(b)", x=0.03, y=0.95)
+axes[1].set_ylabel("Performance profile $\\rho_a(\\alpha; 10^{-2})$ [-]")
+axes[1].legend(loc="lower right", fontsize=7.2)
+panel_label(axes[1], "(b)", x=0.04, y=0.95)
 
 show_figure(fig, "ch18_data_and_performance_profiles")
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
 #
-# - **Figure 1 (`ch18_regret_trajectories`):** Panels **(a)** and **(b)** show eight-seed median simple-regret curves (with interquartile bands for `BO-EI`, `CMA-ES`, and `Random Search`) across 36 evaluations on 2-D `branin` and 3-D `hartmann3`. At $t = 36$, `BO-EI` reaches median simple regret `0.0002` on `branin` (`0.0530` on `six_hump_camel`) and `0.0001` on `hartmann3`, three to four orders of magnitude below `CMA-ES` (`1.3128` and `0.2409`) and `Random Search` (`1.3074` and `0.1993`). Restarted `Nelder-Mead` achieves low medians on 2-D `branin` (`0.0019`) and `six_hump_camel` (`0.0010`), yet its worst-seed regrets (`1.5453` on `branin`, `3.2288` on `hartmann3`) expose local-basin trapping. Under paired Wilcoxon signed-rank tests with 3-problem Holm-Bonferroni FWER control, `BO-EI` beats `Random Search` on all three problems (`Holm-adjusted p = 0.0117, 0.0391, 0.0117`) and beats `CMA-ES` and `Nelder-Mead` on `branin` and `hartmann3` (`W+ = 0.0`, raw `p = 0.0039`, Holm-adjusted `p = 0.0117`).
-# - **Figure 2 (`ch18_data_and_performance_profiles`):** Across all 24 `(problem, seed)` instances at $B = 36$, the printed profile summary underscores why tolerances must be stated explicitly. At the coarse gate $\tau = 10^{-1}$, `BO-EI` solves `1.000` (`24/24` instances), `BO-LCB` solves `0.792`, `Nelder-Mead` solves `0.625`, `CMA-ES` solves `0.250`, and `Random Search` achieves a non-zero solved fraction of `0.167` (`4/24` instances, hitting wide 2-D sublevel sets by uniform coverage). Tightening the gate to $\tau = 10^{-2}$ — plotted in panels **(a)** and **(b)** — separates model-guided search decisively: `BO-EI` and `BO-LCB` each solve `0.708` (`17/24` instances, with fastest-solver intercepts $\rho_a(1) = 0.292$ and `0.375`), `Nelder-Mead` solves `0.542`, and both `CMA-ES` and `Random Search` drop to `0.042` (`1/24` instances).
+# - **Figure 1 (`ch18_regret_trajectories`):** Panels **(a)** and **(b)** show eight-seed median simple-regret curves (with interquartile bands for `BO-EI`, `CMA-ES`, and `Random Search`) across 36 evaluations on 2-D `branin` and 3-D `hartmann3`. At $t = 36$, `BO-EI` reaches median simple regret `0.0002` on `branin` (`0.0531` on `six_hump_camel`) and `0.0001` on `hartmann3`, three to four orders of magnitude below `CMA-ES` (`1.3467` and `0.3200`) and `Random Search` (`1.3074` and `0.1993`). Restarted `Nelder-Mead` achieves low medians on 2-D `branin` (`0.0019`) and `six_hump_camel` (`0.0003`), yet its worst-seed regrets (`1.5453` on `branin`, `3.2288` on `hartmann3`) expose local-basin trapping. Under paired Wilcoxon signed-rank tests with 3-problem Holm-Bonferroni FWER control, `BO-EI` beats `Random Search` (`Holm-adjusted p = 0.0117, 0.0391, 0.0117`) and `CMA-ES` (`Holm-adjusted p = 0.0117, 0.0195, 0.0117`) on all three problems, and beats `Nelder-Mead` on `branin` (`W+ = 3.0`, raw `p = 0.0195`, Holm-adjusted `p = 0.0391`) and `hartmann3` (`W+ = 0.0`, raw `p = 0.0039`, Holm-adjusted `p = 0.0117`).
+# - **Figure 2 (`ch18_data_and_performance_profiles`):** Across all 24 `(problem, seed)` instances at $B = 36$, the printed profile summary underscores why tolerances must be stated explicitly. At the coarse gate $\tau = 10^{-1}$, `BO-EI` solves `1.000` (`24/24` instances), `BO-LCB` solves `0.792`, `Nelder-Mead` solves `0.750`, `Random Search` achieves a non-zero solved fraction of `0.167` (`4/24` instances, hitting wide 2-D sublevel sets by uniform coverage), and `CMA-ES` solves `0.083` (`2/24` instances). Tightening the gate to $\tau = 10^{-2}$ — plotted in panels **(a)** and **(b)** — separates model-guided search decisively: `BO-EI` solves `0.708` (`17/24` instances, with $\rho_a(1) = 0.375$ intercept), `BO-LCB` solves `0.667` (`16/24` instances, with $\rho_a(1) = 0.208$ intercept), `Nelder-Mead` solves `0.542` (with $\rho_a(1) = 0.333$ intercept), and both `CMA-ES` and `Random Search` drop to `0.042` (`1/24` instances).
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -369,6 +369,6 @@ show_figure(fig, "ch18_data_and_performance_profiles")
 #
 # Complete worked solutions with quantitative verification assertions and publication figures are available in [Worked Solutions](../solutions/18_solutions.ipynb).
 #
-# 1. **Paired shared-design versus unpaired experimental protocols:** Compare `BO-EI` against a strongly exploratory `BO-LCB` with $\beta = 4.5$ on 2-D `branin` at budget $B = 26$ (6 initial + 20 sequential evaluations) across $S = 8$ seeds under two designs: (a) a **paired** protocol where both acquisitions start from the exact same 6-point Latin hypercube on each seed $s$, tested with the paired Wilcoxon signed-rank test, and (b) an **unpaired** protocol where `BO-LCB` draws an independent initial Latin hypercube on distinct seeds, tested with the unpaired Mann-Whitney $U$ test. Report the median final regrets, test statistics, and $p$-values of both protocols accurately.
+# 1. **Paired shared-design versus unpaired experimental protocols:** Compare `BO-EI` against a strongly exploratory `BO-LCB` with $\beta = 4.5$ on 2-D `branin` at budget $B = 26$ (6 initial + 20 sequential evaluations) across $S = 8$ seeds under two designs: (a) a **paired** protocol where both acquisitions start from the exact same 6-point Latin hypercube on each seed $s$, tested with the paired Wilcoxon signed-rank test, and (b) an **unpaired** protocol where `BO-LCB` draws an independent initial Latin hypercube on distinct seeds, tested with the unpaired Mann-Whitney $U$ test. Report the median final regrets, test statistics, and $p$ values of both protocols accurately.
 # 2. **Budget-horizon crossover and surrogate family comparison for $B = 25$ versus $B = 55$:** Benchmark `BO-EI`, `Forest-BO` (`forest.forest_bo` with `n_trees=10`), `CMA-ES` with $\sigma_0 = 0.30$, and `Random Search` on `branin` and `hartmann3` across $S = 3$ seeds at two budgets: $B = 25$ and $B = 55$ evaluations. Quantify which optimiser improves by the largest multiplicative factor from $B = 25$ to $B = 55$ and explain why ranking claims are always budget-conditional.
 # 3. **Initial-design allocation and Moré-Wild data profiles (`sol18_data_profiles`):** Write a reusable benchmark harness evaluating `BO-EI` with three initial-design allocations (`n_init` in $\{3, 8, 15\}$ out of total budget $B = 30$ evaluations), `Forest-BO` (`n_init = 8`), and `Random Search` across `branin` and `hartmann3` over $S = 3$ seeds (`6` problem-seed instances). Compute and plot the Moré-Wild data profiles $d_a(\kappa; \tau)$ at both $\tau = 10^{-1}$ and $\tau = 10^{-2}$ in a two-panel publication figure `sol18_data_profiles`.

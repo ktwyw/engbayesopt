@@ -55,7 +55,7 @@ table(
 )
 
 # %% [markdown]
-# At $n = 6$, the marginal-likelihood noise variance estimate suffers large relative error because six 2-D points barely constrain four hyperparameters $\ell_1, \ell_2, \sigma_f^2,$ and $\sigma_\varepsilon^2$. By $n = 24$ and $n = 48$, denser spatial neighbors anchor the smooth Matérn-5/2 covariance, tightening the median fitted variance toward the true value $\sigma_\varepsilon^2 = 9.000$ and shrinking the median relative estimation error substantially.
+# At $n = 6$, the marginal-likelihood noise variance estimate suffers large relative error because six 2-D points barely constrain four hyperparameters $\ell_1, \ell_2, \sigma_f^2,$ and $\sigma_\varepsilon^2$. By $n = 24$ and $n = 48$, denser spatial neighbors anchor the smooth Matérn $5/2$ covariance, tightening the median fitted variance toward the true value $\sigma_\varepsilon^2 = 9.000$ and shrinking the median relative estimation error substantially.
 
 # %% [markdown]
 # ## Exercise 2: 50 Unique Single Evaluations Versus 25 Locations Replicated Twice
@@ -174,7 +174,7 @@ show_figure(fig, "sol07_replication_tradeoff")
 # ## Exercise 3: Heteroscedastic Observation Noise and Terminal Verification Replicates
 #
 # ### Strategy
-# Under state-dependent noise $\sigma_\varepsilon(\mathbf{x}) = 0.20 \lvert f(\mathbf{x}) \rvert + 0.50$, high-response regions of Branin where $f \approx 100\text{--}250$ exhibit huge measurement scatter with $\sigma_\varepsilon \approx 20\text{--}50$, whereas the global minimum basin near $f^{\ast} \approx 0.398$ is quiet with $\sigma_\varepsilon(\mathbf{x}^{\ast}) \approx 0.58$. A homoscedastic GP fits a single compromise domain-wide noise variance $\hat{\sigma}_\varepsilon^2$, overestimating local noise near $\mathbf{x}^{\ast}$ while still smoothing out large interior spikes enough for `bo.recommend` to beat raw `argmin y`. Drawing 6 independent terminal verification replicates directly at $\mathbf{x}_{\text{rec}}$ measures local repeatability empirically without fitting a full heteroscedastic surrogate.
+# Under state-dependent noise $\sigma_\varepsilon(\mathbf{x}) = 0.20 \lvert f(\mathbf{x}) \rvert + 0.50$, high-response regions of Branin where $f$ reaches 100–250 exhibit huge measurement scatter with $\sigma_\varepsilon$ around 20–50, whereas the global minimum basin near $f^{\ast} \approx 0.398$ is quiet with $\sigma_\varepsilon(\mathbf{x}^{\ast}) \approx 0.58$. A homoscedastic GP fits a single compromise domain-wide noise variance $\hat{\sigma}_\varepsilon^2$, overestimating local noise near $\mathbf{x}^{\ast}$ while still smoothing out large interior spikes enough for `bo.recommend` to beat raw `argmin y`. Drawing 6 independent terminal verification replicates directly at $\mathbf{x}_{\text{rec}}$ measures local repeatability empirically without fitting a full heteroscedastic surrogate.
 
 # %%
 def local_hetero_sd(x):
@@ -223,4 +223,4 @@ table(
 )
 
 # %% [markdown]
-# Because high-value corners of Branin inject large downward noise spikes of magnitude $\sigma_\varepsilon \sim 25$, raw `argmin y` frequently chases false outliers far from the optimum valley, suffering substantially higher median and mean true regret than `bo.recommend`. At the recommended operating condition near the quiet optimum valley where $f \approx 0.4\text{--}2$, the stationary GP's global compromise uncertainty `rec["std"]` is inflated by noisy exterior points, whereas 6 dedicated verification replicates tighten the empirical standard error below the homoscedastic GP estimate and confirm actual low-noise basin performance directly.
+# Because high-value corners of Branin inject large downward noise spikes of magnitude $\sigma_\varepsilon \sim 25$, raw `argmin y` frequently chases false outliers far from the optimum valley, suffering modestly higher median and mean true regret than `bo.recommend`. At the recommended operating condition near the quiet optimum valley where $f$ lies around 0.4–2, the stationary GP's global compromise uncertainty `rec["std"]` is inflated by noisy exterior points, whereas 6 dedicated verification replicates tighten the empirical standard error below the homoscedastic GP estimate and confirm actual low-noise basin performance directly.

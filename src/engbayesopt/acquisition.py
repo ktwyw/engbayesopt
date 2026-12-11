@@ -97,14 +97,20 @@ def max_value_entropy_lite(model, X_cand, rng, n_samples: int = 20) -> np.ndarra
     half_log_2pi_m1 = 0.5 * math.log(2.0 * math.pi) - 0.5
     for ys in ystars:
         gamma = (mu - ys) / sd
-        # Exact formula for gamma >= -6; smooth 4-term Mills'-ratio asymptotic expansion in the deep left tail
-        deep = gamma < -6.0
-        g_safe = np.where(deep, -6.0, gamma)
+        # Exact formula for gamma >= -15; smooth 5-term Mills'-ratio asymptotic expansion in the deep left tail
+        deep = gamma < -15.0
+        g_safe = np.where(deep, -15.0, gamma)
         Phi = norm_cdf(g_safe)
         exact_branch = g_safe * norm_pdf(g_safe) / (2.0 * Phi) - np.log(Phi)
-        g_tail = np.where(deep, -gamma, 6.0)
+        g_tail = np.where(deep, -gamma, 15.0)
         inv_g2 = 1.0 / (g_tail * g_tail)
-        asymp_branch = np.log(g_tail) + half_log_2pi_m1 + 0.5 * inv_g2 - 1.5 * (inv_g2 * inv_g2)
+        asymp_branch = (
+            np.log(g_tail)
+            + half_log_2pi_m1
+            + 2.0 * inv_g2
+            - 7.5 * (inv_g2 * inv_g2)
+            + (148.0 / 3.0) * (inv_g2 * inv_g2 * inv_g2)
+        )
         out += np.where(deep, asymp_branch, exact_branch)
     return out / n_samples
 

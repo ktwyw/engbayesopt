@@ -2,7 +2,7 @@
 # # Solutions · 11 — Unknown Constraints
 #
 # **Companion Chapter:** [Chapter 11](../notebooks/11_unknown_constraints.ipynb)  
-# **Scope:** Quantitative solutions for Exercises 1--3 with self-verifying assertions and publication visuals.
+# **Scope:** Quantitative solutions for Exercises 1–3 with self-verifying assertions and publication visuals.
 #
 # ---
 #
@@ -75,7 +75,7 @@ assert float(np.median(efi_arr[:, 0]) - f_star_12) < 0.05
 
 # %% [markdown]
 # ### Interpretation of Exercise 1
-# Across the 3 seeds (`R(0)`--`R(2)`), smooth EFI achieves a substantially lower median best feasible value [$0.9274$, constrained regret $0.0039$] than the hard $P \ge 0.50$ cutoff [$1.0061$, constrained regret $0.0827$], while incurring the exact same median number of infeasible evaluations $(9.0)$. Because the constrained optimum sits directly on $x_1^2 + x_2^2 = 12$, smooth EFI places its boundary-straddling probes right at the high-reward arc of $c(\mathbf{x}) = 0$, whereas the hard $0.50$ cutoff backs away whenever the GP constraint mean slightly overestimates $c(\mathbf{x})$ near the active boundary.
+# Across the 3 seeds (`R(0)`–`R(2)`), smooth EFI achieves a substantially lower median best feasible value (reaching $0.9306$, with constrained regret $0.0071$ above the boundary minimum) than the hard $P \ge 0.50$ cutoff (reaching $1.0061$, with constrained regret $0.0827$ above the boundary minimum), while incurring the exact same median number of infeasible evaluations $(9.0)$. Because the constrained optimum sits directly on $x_1^2 + x_2^2 = 12$, smooth EFI places its boundary-straddling probes right at the high-reward arc of $c(\mathbf{x}) = 0$, whereas the hard $0.50$ cutoff backs away whenever the GP constraint mean slightly overestimates $c(\mathbf{x})$ near the active boundary.
 #
 # ---
 #
@@ -144,14 +144,14 @@ assert true_y_2con < true_y_1con  # tightening the feasible set lowers the attai
 
 # %% [markdown]
 # ### Interpretation of Exercise 2
-# Imposing $c_2(\mathbf{x}) = x_1 + x_4 - 1.30 \le 0$ reduces the number of initially feasible logged runs in `materials_initial.csv` from $11$ to $9$ and cuts off the high-pH corner where the single-constraint recommendation sits [$x_1 + x_4 = 1.6594 > 1.30$, noise-free yield $0.9439$]. Warm-started two-constraint EFI shifts `recommend_x` directly onto the active boundary $(x_1 + x_4 = 1.2998 \le 1.30)$, achieving denoised posterior mean $0.8721$ and exact noise-free yield $0.8561$ with zero new infeasible trials across all $15$ sequential syntheses.
+# Imposing $c_2(\mathbf{x}) = x_1 + x_4 - 1.30 \le 0$ reduces the number of initially feasible logged runs in `materials_initial.csv` from $11$ to $9$ and cuts off the high-pH corner where the single-constraint recommendation sits (where $x_1 + x_4 = 1.6825 > 1.30$ violates the second limit, with unconstrained noise-free yield $0.9424$ there). Warm-started two-constraint EFI shifts `recommend_x` directly onto the active boundary $(x_1 + x_4 = 1.2998 \le 1.30)$, achieving denoised posterior mean $0.8747$ and exact noise-free yield $0.8560$ with zero new infeasible trials across all $15$ sequential syntheses.
 #
 # ---
 #
 # ## Exercise 3: Implement a Standalone Constrained EFI Loop From Scratch
 #
 # ### Mathematical Strategy
-# We assemble the complete two-GP constrained Bayesian optimisation loop directly from `bayesopt.fit_model`, `acquisition.expected_improvement`, and `constraints.probability_feasible` [plus L-BFGS local refinement on $[0, 1]^2$] without calling `constraints.optimize_constrained`, and verify convergence onto the active boundary $x_1^2 + x_2^2 = 12$ across 3 random seeds (`R(10)` through `R(12)`).
+# We assemble the complete two-GP constrained Bayesian optimisation loop directly from `bayesopt.fit_model`, `acquisition.expected_improvement`, and `constraints.probability_feasible` (plus L-BFGS local refinement on $[0, 1]^2$ unit coordinates) without calling `constraints.optimize_constrained`, and verify convergence onto the active boundary $x_1^2 + x_2^2 = 12$ across 3 random seeds (`R(10)` through `R(12)`).
 
 # %%
 def standalone_efi_loop(f_obj, c_fun, bounds, n_init: int = 6, n_iter: int = 16, seed: int = 0) -> dict:
@@ -238,7 +238,7 @@ axes[0].set_title("Ex. 2: Active Second Constraint Shift")
 axes[0].legend(loc="lower left", fontsize=7.4)
 panel_label(axes[0], "(a)")
 
-# Panel (b): Exercise 3 standalone loop convergence onto x1^2 + x2^2 = 12 across 4 seeds
+# Panel (b): Exercise 3 standalone loop convergence onto x1^2 + x2^2 = 12 across 3 seeds
 ang = np.linspace(0.0, 0.5 * math.pi, 200)
 axes[1].plot(math.sqrt(12.0) * np.cos(ang), math.sqrt(12.0) * np.sin(ang), color=COLORS["carmine"], lw=1.8, label=r"$x_1^2 + x_2^2 = 12$")
 r0 = scratch_runs[0]
@@ -247,14 +247,14 @@ axes[1].scatter(r0["X"][~r0["feasible"], 0], r0["X"][~r0["feasible"], 1], marker
 for k_s, rs in enumerate(scratch_runs):
     axes[1].scatter(
         rs["best_x"][0], rs["best_x"][1], marker="D", c=COLORS["indigo"], edgecolor="white", s=45, zorder=4,
-        label="Seeds 10--12 best" if k_s == 0 else None,
+        label="Seeds 10–12 best" if k_s == 0 else None,
     )
 axes[1].scatter(x_star_12[0], x_star_12[1], marker="*", c="#ffcc00", edgecolor="black", s=140, zorder=5, label="Exact boundary opt.")
 axes[1].set_xlim(-1.0, 5.5)
 axes[1].set_ylim(0.0, 5.5)
 axes[1].set_xlabel(r"$x_1$")
 axes[1].set_ylabel(r"$x_2$")
-axes[1].set_title("Ex. 3: Standalone Loop Boundary Convergence")
+axes[1].set_title("Ex. 3: Boundary Convergence")
 axes[1].legend(loc="upper right", fontsize=7.2)
 panel_label(axes[1], "(b)")
 

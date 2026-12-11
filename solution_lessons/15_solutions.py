@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Solutions · 15 — When Bayesian Optimisation Fails
+# # Solutions · 15 — When Bayesian Optimization Fails
 #
 # Worked quantitative solutions to the three exercises in [Chapter 15](../notebooks/15_when_bayesian_optimisation_fails.ipynb). Every exercise includes self-verifying numerical assertions and feeds into the summary mitigation figure `sol15_mitigations`.
 
@@ -73,12 +73,12 @@ assert np.median(reg_unit_bo) < 0.05 * np.median(reg_raw_iso)
 assert np.median(reg_raw_ard) < 0.25 * np.median(reg_raw_iso)
 
 # %% [markdown]
-# Raw isotropic GP-BO suffers a median simple regret of `0.8741` (worst `1.6789`) because a single lengthscale tuned to the $[0, 1000]$ range of $x_2$ treats all variations in $x_1 \in [0, 1]$ as nearly identical points. Allowing raw ARD lengthscales cuts median simple regret to `0.0098` (worst `0.0517`), while full unit-cube normalisation with L-BFGS inner refinement (`bo.optimize`) drives median simple regret down to `0.0016` (worst `0.0039`).
+# Raw isotropic GP-BO suffers a median simple regret of `0.8741` (worst `1.6789`) because a single lengthscale tuned to the $[0, 1000]$ range of $x_2$ treats all variations in $x_1 \in [0, 1]$ as nearly identical points. Allowing raw ARD lengthscales cuts median simple regret to `0.0098` (worst `0.0517`), while full unit-cube normalisation with L-BFGS inner refinement (`bo.optimize`) drives median simple regret down to `0.0002` (worst `0.0023`).
 
 # %% [markdown]
 # ## Exercise 2
 #
-# Next we study the 2-D bowl $f_{\text{bowl}}(\mathbf{u}) = 3.0\bigl((u_1 - 0.25)^2 + (u_2 - 0.25)^2\bigr)$ on $[0, 1]^2$ (exact minimum $0$ at $\mathbf{u}^{\ast} = (0.25, 0.25)$ in the quiet quadrant) corrupted by heteroscedastic Student-$t_3$ noise of scale $\sigma_\varepsilon(\mathbf{u}) = 0.02$ for $u_1 < 0.55$ and $2.40$ for $u_1 \ge 0.55$. Across six seeds (`0..5`) at an identical total budget of $B = 36$ noisy oracle calls, we compare (a) 36 single-shot homoscedastic BO evaluations reporting `best_x`, (b) 36 single-shot noisy-EI evaluations reporting `bo.recommend`, and (c) 12 replicated states (`3` oracle calls per state = `36` total calls) optimising the local variance-penalised statistic $\bar{y}_i + 0.5 s_i$.
+# Next we study the 2-D bowl $f_{\text{bowl}}(\mathbf{u}) = 3.0\bigl((u_1 - 0.25)^2 + (u_2 - 0.25)^2\bigr)$ on $[0, 1]^2$ (exact minimum $0$ at $\mathbf{u}^{\ast} = (0.25, 0.25)$ in the quiet quadrant) corrupted by heteroscedastic Student $t_3$ noise of scale $\sigma_\varepsilon(\mathbf{u}) = 0.02$ for $u_1 < 0.55$ and $2.40$ for $u_1 \ge 0.55$. Across six seeds (`0..5`) at an identical total budget of $B = 36$ noisy oracle calls, we compare (a) 36 single-shot homoscedastic BO evaluations reporting `best_x`, (b) 36 single-shot noisy-EI evaluations reporting `bo.recommend`, and (c) 12 replicated states (`3` oracle calls per state = `36` total calls) optimising the local variance-penalised statistic $\bar{y}_i + 0.5 s_i$.
 
 # %%
 bounds_2d = [(0.0, 1.0), (0.0, 1.0)]
@@ -141,7 +141,7 @@ assert med_trim < 0.15 * med_naive, "Matched-budget 3-replicate variance penalty
 assert med_trim < 0.10, "Replicated local-variance strategy converges cleanly into the quiet true basin"
 
 # %% [markdown]
-# Across seeds `0..5` under an identical budget of 36 noisy oracle calls, single-shot homoscedastic `best_x` selection incurs a median true regret of `0.8370` and single-shot noisy posterior-mean recommendation incurs `0.8263`, because a homoscedastic GP trained partly on the quiet $u_1 < 0.55$ domain under-regularises large negative Student-$t_3$ spikes in the noisy $u_1 \ge 0.55$ half-space. Spending the same 36 calls as `12` triplicated operating states optimising $\bar{y}_i + 0.5 s_i$ directly penalises high local sample dispersion and reduces median true simple regret to `0.0120`.
+# Across seeds `0..5` under an identical budget of 36 noisy oracle calls, single-shot homoscedastic `best_x` selection incurs a median true regret of `0.8308` and single-shot noisy posterior-mean recommendation incurs `0.7178`, because a homoscedastic GP trained partly on the quiet $u_1 < 0.55$ domain under-regularises large negative Student $t_3$ spikes in the noisy $u_1 \ge 0.55$ half-space. Spending the same 36 calls as `12` triplicated operating states optimising $\bar{y}_i + 0.5 s_i$ directly penalises high local sample dispersion and reduces median true simple regret to `0.0480`.
 
 # %% [markdown]
 # ## Exercise 3
@@ -256,21 +256,21 @@ print("Active axes detected per seed (true active axes are 0 and 1):", [o[1] for
 assert np.median(scr20_reg) < 0.25 * np.median(iso20_reg)
 assert np.median(scr20_reg) < 0.20 * np.median(rnd20_reg)
 
-fig, axes = figure(1, 2, width=10.0, height=3.5)
-labels_p1 = ["Raw\nisotropic", "Raw\nARD", "Unit-cube\nBO"]
+fig, axes = figure(1, 2, width=7.1, height=3.1)
+labels_p1 = ["Raw\niso", "Raw\nARD", "Unit\nBO"]
 meds_p1 = [float(np.median(reg_raw_iso)), float(np.median(reg_raw_ard)), float(np.median(reg_unit_bo))]
 worsts_p1 = [float(np.max(reg_raw_iso)), float(np.max(reg_raw_ard)), float(np.max(reg_unit_bo))]
 x_p1 = np.arange(len(labels_p1))
-axes[0].bar(x_p1 - 0.17, meds_p1, width=0.32, color=COLORS["cobalt"], label="Median simple regret")
-axes[0].bar(x_p1 + 0.17, worsts_p1, width=0.32, color=COLORS["coral"], label="Worst-seed regret")
+axes[0].bar(x_p1 - 0.17, meds_p1, width=0.32, color=COLORS["cobalt"], label="Median regret")
+axes[0].bar(x_p1 + 0.17, worsts_p1, width=0.32, color=COLORS["coral"], label="Worst regret")
 axes[0].set_yscale("log")
 axes[0].set_xticks(x_p1)
 axes[0].set_xticklabels(labels_p1)
-axes[0].set_ylabel("Simple regret on scaled Branin [-]")
-axes[0].legend(loc="upper right", fontsize=8.0)
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+axes[0].set_ylabel("Simple regret (scaled Branin) [-]")
+axes[0].legend(loc="upper right", fontsize=7.3)
+panel_label(axes[0], "(a)", x=0.04, y=0.95)
 
-labels_p2 = ["Hetero\nsingle-shot", "Hetero\n12x3 rep", "20-D\nisotropic", "20-D\nscreened"]
+labels_p2 = ["Het.\n1-shot", "Het.\n12x3", "20-D\niso", "20-D\nscreen"]
 meds_p2 = [med_naive, med_trim, float(np.median(iso20_reg)), float(np.median(scr20_reg))]
 cols_p2 = [COLORS["crimson"], COLORS["cobalt"], COLORS["coral"], COLORS["indigo"]]
 x_p2 = np.arange(len(labels_p2))
@@ -279,9 +279,9 @@ axes[1].set_yscale("log")
 axes[1].set_xticks(x_p2)
 axes[1].set_xticklabels(labels_p2)
 axes[1].set_ylabel("Median true simple regret [-]")
-panel_label(axes[1], "(b)", x=0.03, y=0.95)
+panel_label(axes[1], "(b)", x=0.04, y=0.95)
 
 show_figure(fig, "sol15_mitigations")
 
 # %% [markdown]
-# In 20 ambient dimensions, isotropic GP-BO incurs a median simple regret of `1.8092` (worst `2.0921`), performing worse than 20-D Random Search at `1.2380` (worst `2.2607`) because variance maximisation pins sequential queries to 20-cube boundaries. Spending 21 evaluations on one-at-a-time Morris elementary effects detects the exact active pair `[0, 1]` on all four seeds (`[[0, 1], [0, 1], [0, 1], [0, 1]]`), allowing the remaining 19 active-subspace GP-BO evaluations to reach a median simple regret of `0.0492` (worst `0.1843`). Figure `sol15_mitigations` summarises how coordinate normalisation (panel **(a)**) and matched-budget local replication plus elementary-effects subspace screening (panel **(b)**) restore orders-of-magnitude sample efficiency.
+# In 20 ambient dimensions, isotropic GP-BO incurs a median simple regret of `1.8092` (worst `2.0921`), performing worse than 20-D Random Search at `1.2380` (worst `2.2607`) because variance maximisation pins sequential queries to 20-cube boundaries. Spending 21 evaluations on one-at-a-time Morris elementary effects detects the exact active pair `[0, 1]` on all four seeds (`[[0, 1], [0, 1], [0, 1], [0, 1]]`), allowing the remaining 19 active-subspace GP-BO evaluations to reach a median simple regret of `0.0457` (worst `0.0918`). Figure `sol15_mitigations` summarises how coordinate normalisation (panel **(a)**) and matched-budget local replication plus elementary-effects subspace screening (panel **(b)**) restore orders-of-magnitude sample efficiency.

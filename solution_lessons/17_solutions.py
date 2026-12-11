@@ -21,7 +21,7 @@ b_h3 = bm.CATALOG["hartmann3"]
 # %% [markdown]
 # ## Exercise 1
 #
-# We generate $n = 60$ noisy training points and $M = 500$ independent noisy test points on Hartmann-3 with noise $\sigma_\varepsilon = 0.05$. For each surrogate specification we compute `dg.calibration` together with the exact one-sample Kolmogorov-Smirnov statistic $D_M = \max_{1 \le m \le M} \max\bigl(\lvert \frac{m}{M} - p_{(m)} \rvert, \lvert p_{(m)} - \frac{m - 1}{M} \rvert\bigr)$ against $\operatorname{Uniform}(0, 1)$ and its Stephens-corrected $p$-value `sf.ks_sf(D_M, M)`.
+# We generate $n = 60$ noisy training points and $M = 500$ independent noisy test points on Hartmann-3 with noise $\sigma_\varepsilon = 0.05$. For each surrogate specification we compute `dg.calibration` together with the exact one-sample Kolmogorov-Smirnov statistic $D_M = \max_{1 \le m \le M} \max\bigl(\lvert \frac{m}{M} - p_{(m)} \rvert, \lvert p_{(m)} - \frac{m - 1}{M} \rvert\bigr)$ against $\operatorname{Uniform}(0, 1)$ and its Stephens-corrected $p$ value `sf.ks_sf(D_M, M)`.
 
 # %%
 rng1 = R(0)
@@ -72,7 +72,7 @@ assert ex1_rows[2][2] < 0.35 and ex1_rows[2][4] > 2.0 * ex1_rows[0][4], "Oversmo
 # %% [markdown]
 # ## Exercise 2
 #
-# Next we quantify how `GP.loo()` compares against brute-force $(n - 1)$-point refits across $n \in \{8, 20, 50\}$ when holding kernel hyperparameters fixed under (a) fixed numerical mean `mean=m.m0` and (b) fold-re-estimated `mean="constant"`.
+# Next we quantify how `GP.loo()` compares against brute-force refits of $n - 1$ points across $n \in \{8, 20, 50\}$ when holding kernel hyperparameters fixed under (a) fixed numerical mean `mean=m.m0` and (b) fold-re-estimated `mean="constant"`.
 
 # %%
 ex2_rows = []
@@ -105,7 +105,7 @@ assert all(row[1] < 1e-11 for row in ex2_rows), "Woodbury LOO identity is exact 
 assert ex2_rows[0][2] > ex2_rows[1][2] > ex2_rows[2][2], "Plug-in sample-mean discrepancy shrinks monotonically as 1/n"
 
 # %% [markdown]
-# Holding the prior mean numerically fixed at `mean=m.m0`, `GP.loo()["mean"]` agrees with brute-force $(n - 1)$-point Cholesky refits to machine precision at every sample size (`5.551e-16` at $n = 8$, `2.387e-15` at $n = 20$, and `5.085e-14` at $n = 50$ samples). When each fold re-estimates `mean="constant"` on its $n - 1$ training targets, the maximum plug-in mean difference decays monotonically at rate $\mathcal{O}(1/n)$ from `1.699e-01` at $n = 8$ to `4.183e-02` at $n = 20$ and `1.389e-03` at $n = 50$.
+# Holding the prior mean numerically fixed at `mean=m.m0`, `GP.loo()["mean"]` agrees with brute-force Cholesky refits of $n - 1$ points to machine precision at every sample size (`4.302e-16` at $n = 8$, `3.442e-15` at $n = 20$, and `5.085e-14` at $n = 50$ samples). When each fold re-estimates `mean="constant"` on its $n - 1$ training targets, the maximum plug-in mean difference decays monotonically at rate $\mathcal{O}(1/n)$ from `1.699e-01` at $n = 8$ to `4.183e-02` at $n = 20$ and `1.389e-03` at $n = 50$.
 
 # %% [markdown]
 # ## Exercise 3
@@ -171,7 +171,7 @@ print(
 assert 1 <= sens_early["n_distinct_argmax"] <= 5 and 1 <= sens_late["n_distinct_argmax"] <= 5
 assert 0.75 <= cal_reac_4["coverage"][0.9] <= 0.995, "40-run reactor GP intervals remain honest across the 4-D box"
 
-fig, axes = figure(1, 2, width=10.0, height=3.5)
+fig, axes = figure(1, 2, width=7.1, height=3.1)
 bins_pit = np.linspace(0.0, 1.0, 11)
 axes[0].hist(
     pits_store["Fitted Matern 5/2 ARD (noisy)"],
@@ -179,7 +179,7 @@ axes[0].hist(
     density=True,
     alpha=0.72,
     color=COLORS["cobalt"],
-    label="Matérn 5/2 ARD (noisy)",
+    label="Matérn 5/2 ARD",
 )
 axes[0].hist(
     pits_store["Fixed RBF l=1.0 (oversmooth)"],
@@ -187,12 +187,12 @@ axes[0].hist(
     density=True,
     alpha=0.55,
     color=COLORS["crimson"],
-    label="Oversmooth RBF ($\\ell = 1.0$)",
+    label="RBF ($\\ell = 1.0$)",
 )
-axes[0].axhline(1.0, ls="--", color="#444444", lw=1.1, label="Uniform$(0, 1)$ density")
+axes[0].axhline(1.0, ls="--", color="#444444", lw=1.1, label="Uniform$(0, 1)$")
 axes[0].set_xlabel("PIT value $p_m = \\Phi(\\tilde{z}_m)$ [-]")
-axes[0].set_ylabel("Empirical probability density [-]")
-axes[0].legend(loc="upper center", fontsize=7.8)
+axes[0].set_ylabel("Empirical density [-]")
+axes[0].legend(loc="upper center", fontsize=7.2)
 panel_label(axes[0], "(a)", x=0.14, y=0.95)
 
 axes[1].plot([0.0, 1.0], [0.0, 1.0], "--", color="#555555", lw=1.1, label="Ideal $\\hat{C}(\\gamma) = \\gamma$")
@@ -200,19 +200,19 @@ axes[1].plot(
     levels_grid,
     [cal_reac_dense["coverage"][lv] for lv in levels_grid],
     "o-",
-    ms=4.2,
+    ms=3.8,
     color=COLORS["cobalt"],
     lw=1.7,
-    label="40-run Reactor GP (200 fresh pts)",
+    label="40-run Reactor GP",
 )
 axes[1].set_xlim(0.0, 1.0)
 axes[1].set_ylim(0.0, 1.03)
-axes[1].set_xlabel("Nominal central interval level $\\gamma$ [-]")
-axes[1].set_ylabel("Out-of-sample reactor coverage $\\hat{C}(\\gamma)$ [-]")
-axes[1].legend(loc="lower right", fontsize=8.0)
-panel_label(axes[1], "(b)", x=0.03, y=0.95)
+axes[1].set_xlabel("Nominal interval level $\\gamma$ [-]")
+axes[1].set_ylabel("Reactor coverage $\\hat{C}(\\gamma)$ [-]")
+axes[1].legend(loc="lower right", fontsize=7.4)
+panel_label(axes[1], "(b)", x=0.04, y=0.95)
 
 show_figure(fig, "sol17_diagnostic_audit")
 
 # %% [markdown]
-# Perturbing all Hartmann-3 lengthscales across the five log-shifts $s \in \{-1.0, -0.5, 0.0, +0.5, +1.0\}$ yields `4` distinct candidate EI maximisers at $n = 10$ and `4` at $n = 36$, showing that once EI decays near zero across explored basins, small tie-breaking shifts among secondary modes still move the discrete argmax. On the warm-started 40-run noisy batch-reactor campaign (`12 logged + 28 sequential = 40` total runs), evaluating predictive intervals across 200 fresh noisy reactor states gives empirical coverages `{0.5: 0.575, 0.8: 0.91, 0.9: 0.97, 0.95: 0.98}` with `z_sd = 0.807` and an unbiased `PIT mean = 0.497`. Figure `sol17_diagnostic_audit` contrasts the balanced PIT density of the noisy Matérn ARD model against the severe boundary pile-up of the oversmooth RBF model (panel **(a)**) and confirms slightly conservative, well-calibrated out-of-sample coverage across the 4-D reactor domain (panel **(b)**).
+# Perturbing all Hartmann-3 lengthscales across the five log-shifts $s \in \{-1.0, -0.5, 0.0, +0.5, +1.0\}$ yields `2` distinct candidate EI maximisers at $n = 10$ and `4` at $n = 36$, showing that once EI decays near zero across explored basins, small tie-breaking shifts among secondary modes still move the discrete argmax. On the warm-started 40-run noisy batch-reactor campaign (`12 logged + 28 sequential = 40` total runs), evaluating predictive intervals across 200 fresh noisy reactor states gives empirical coverages `{0.5: 0.565, 0.8: 0.895, 0.9: 0.95, 0.95: 0.985}` with `z_sd = 0.804` and a nearly centered `PIT mean = 0.546`. Figure `sol17_diagnostic_audit` contrasts the balanced PIT density of the noisy Matérn ARD model against the severe boundary pile-up of the oversmooth RBF model (panel **(a)**) and confirms slightly conservative, well-calibrated out-of-sample coverage across the 4-D reactor domain (panel **(b)**).

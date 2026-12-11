@@ -68,7 +68,7 @@ Given predictive normal marginals $f(\mathbf{x}) \mid \mathcal{D}_n \sim \mathca
   $$
   \alpha_{\text{MES}}(\mathbf{x}) = \frac{1}{S}\sum_{s=1}^S \left[\frac{\gamma_s \phi(\gamma_s)}{2\Phi(\gamma_s)} - \ln \Phi(\gamma_s)\right],
   $$
-  evaluated via a smooth four-term Mills'-ratio asymptotic expansion for $\gamma_s < -6$ to prevent floating-point underflow in $\Phi(\gamma_s)$.
+  evaluated via a smooth five-term Mills'-ratio asymptotic expansion $\ln(-\gamma_s) + \frac{1}{2}\ln(2\pi) - \frac{1}{2} + 2\gamma_s^{-2} - \frac{15}{2}\gamma_s^{-4} + \frac{148}{3}\gamma_s^{-6}$ for $\gamma_s < -15$ to prevent floating-point underflow in $\Phi(\gamma_s)$ while preserving $C^1$ continuity across the splice.
 - **Local Penalization for Parallel Batches (González et al. 2016)**: Given Lipschitz constant $L = \max_{\mathbf{x}} \lVert \nabla \mu(\mathbf{x}) \rVert_2$ and strict lower bound $m_{\min} < \min_j \mu(\mathbf{x}_j)$, pending batch selections $\{\mathbf{x}_j\}_{j=1}^{k-1}$ multiply positive acquisition scores (using $\ln(1 + e^{\alpha})$ softplus for real-valued $-\operatorname{LCB}$ scores) by
   $$
   \varphi(\mathbf{x}; \mathbf{x}_j) = \Phi\left(\frac{L\lVert \mathbf{x} - \mathbf{x}_j \rVert_2 - (\mu(\mathbf{x}_j) - m_{\min})}{\sigma(\mathbf{x}_j)}\right).
@@ -81,7 +81,7 @@ Given predictive normal marginals $f(\mathbf{x}) \mid \mathcal{D}_n \sim \mathca
   \operatorname{EFI}(\mathbf{x}) = \operatorname{EI}(\mathbf{x}; f_{\min}^{\text{feas}})\prod_{j=1}^m \Phi\left(-\frac{\mu_{c_j}(\mathbf{x})}{\sigma_{c_j}(\mathbf{x})}\right),
   $$
   falling back to pure joint feasibility $\prod_j \Phi(-\mu_{c_j}/\sigma_{c_j})$ until the first feasible point is discovered.
-- **Multi-Objective Pareto Search (`multiobjective`)**: Progress of a non-dominated set $\mathcal{P} \subset \{\mathbf{y} : \mathbf{y} < \mathbf{r}\}$ is measured by dominated hypervolume $\operatorname{HV}(\mathcal{P}; \mathbf{r})$ (computed exactly in $O(\lvert\mathcal{P}\rvert \log \lvert\mathcal{P}\rvert)$ in 2-D and by Pareto-filtered Monte Carlo in $m \ge 3$ objectives) and optimized via Expected Hypervolume Improvement (`ehvi_mc`) or ParEGO augmented Chebyshev scalarization $s_{\mathbf{w}}(\tilde{\mathbf{y}}) = \max_j w_j \tilde{y}_j + \rho_{\text{aug}}\sum_j w_j \tilde{y}_j$.
+- **Multi-Objective Pareto Search (`multiobjective`)**: Progress of a non-dominated set $\mathcal{P} \subset \{\mathbf{y} : \mathbf{y} < \mathbf{r}\}$ is measured by dominated hypervolume $\operatorname{HV}(\mathcal{P}; \mathbf{r})$ (computed exactly in $O(\lvert\mathcal{P}\rvert \log \lvert\mathcal{P}\rvert)$ in 2-D and by Pareto-filtered Monte Carlo in $m \ge 3$ objectives) and optimized via Expected Hypervolume Improvement (`ehvi_mc`) or ParEGO augmented Chebyshev scalarization $s_{\mathbf{w}}(\tilde{\mathbf{y}}) = \max_j w_j \tilde{y}_j + \rho_{\text{aug}}\sum_j w_j \tilde{y}_j$ with uniform $\operatorname{Dirichlet}(\mathbf{1})$ simplex weights.
 - **Conditional Two-Fidelity Co-Kriging (`multifidelity`)**: Under Kennedy & O'Hagan's (2000) autoregressive model $f_H(\mathbf{x}) = \rho f_L(\mathbf{x}) + \delta(\mathbf{x})$ with $\delta \perp f_L$, conditioning $f_H$ on arbitrary (possibly non-nested) low-fidelity observations $\mathbf{y}_L$ yields the exact Schur-complement prior for high-fidelity conditioning:
   $$
   f_H \mid \mathbf{y}_L \sim \mathcal{GP}\left(\rho \mu_{L \mid L}(\cdot) + m_\delta, \quad k_\delta(\cdot, \cdot) + \rho^2 k_{L \mid L}(\cdot, \cdot)\right),

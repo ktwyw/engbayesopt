@@ -1,6 +1,6 @@
 import importlib.util
 import inspect
-import math
+import math  # noqa: F401
 from pathlib import Path
 import subprocess
 import sys
@@ -75,4 +75,4 @@ def show_figure(fig, stem: str) -> None:
     plt.close(fig)
 
 
-print(f"engbayesopt {engbayesopt.__version__} ready (math.pi={math.pi:.4f})")
+print(f"engbayesopt {engbayesopt.__version__} ready")

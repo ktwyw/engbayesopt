@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+
 jobs:
   minimal-wheel:
     name: Minimal NumPy wheel (no scipy/matplotlib/cycler)
@@ -29,7 +34,7 @@ jobs:
 
           assert "matplotlib" not in sys.modules
           assert "scipy" not in sys.modules
-          assert ebo.__version__ == "1.0.0"
+          assert ebo.__version__ == "1.1.0"
           b = bm.CATALOG["forrester"]
           res = bayesopt.optimize(b["f"], b["bounds"], n_init=4, n_iter=8, rng=np.random.default_rng(3))
           assert res["best_y"] - b["fmin"] < 0.05

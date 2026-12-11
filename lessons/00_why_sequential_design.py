@@ -23,7 +23,7 @@
 # %% [markdown]
 # ## 2. Physical Principles and Mathematical Formulation
 #
-# Let $f : \mathcal{X} \to \mathbb{R}$ denote an expensive continuous response defined over a $d$-dimensional bounded design box $\mathcal{X} = \prod_{j=1}^d [a_j, b_j]$, with global minimizer and minimum
+# Let $f : \mathcal{X} \to \mathbb{R}$ denote an expensive continuous response defined over a bounded design box $\mathcal{X} = \prod_{j=1}^d [a_j, b_j]$ of dimension $d$, with global minimizer and minimum
 #
 # $$
 # x^{\ast} \in \arg\min_{x \in \mathcal{X}} f(x), \qquad f^{\ast} = f(x^{\ast}).
@@ -146,13 +146,14 @@ assert float(np.max(ei_manual)) > 0.05 and 0.10 < x5_manual < 0.30, (
     f"Expected initial EI query near deceptive left dip (0.10, 0.30), got {x5_manual}"
 )
 
+print("4-point observations y_4 =", [round(float(v), 4) for v in y4])
 print(f"4-point incumbent f_min = {f_best4:.4f} at x = {float(X4[int(np.argmin(y4)), 0]):.2f}")
 print(f"Max posterior std at x = {float(xx[int(np.argmax(std_manual))]):.3f}; min posterior mean at x = {float(xx[int(np.argmin(mu_manual))]):.3f}")
 print(f"Next sequential query by EI: x_5 = {x5_manual:.4f} (EI = {float(np.max(ei_manual)):.4f})")
 print(f"Max discrepancy vs engbayesopt: mean = {mean_err:.2e}, var = {var_err:.2e}, EI = {ei_err:.2e}")
 
 # %% [markdown]
-# Why does Expected Improvement place $x_5 = 0.1575$ on this first step rather than jumping straight to $x^{\ast} = 0.757$? Inspect the four initial values $y_4 = [-0.986, 0.141, 0.909, 10.612]$: the narrow global canyon inside $[0.60, 0.95]$ is completely hidden behind an apparent monotonic climb ( $0.14 \to 0.91 \to 10.61$ ), whereas $x = 0.10$ sits near Forrester's deceptive local minimum ( $f \approx -0.99$ ). With unit prior variance $\sigma_f^2 = 1.0$, the surrogate first probes $x_5 = 0.1575$ to test how deep that observed dip goes; once hyperparameter fitting scales $\sigma_f^2 \approx 30.7$ to the data range (Section 4 and Exercise 2) and rules out the shallow left dip, the wide uncertainty band across $[0.60, 0.95]$ drives subsequent queries straight into the true global well.
+# Why does Expected Improvement place $x_5 = 0.1575$ on this first step rather than jumping straight to $x^{\ast} = 0.7572$? Inspect the four initial values $\mathbf{y}_4 = [-0.6566, +0.1148, -0.1494, +12.3033]^{\top}$ at $X_4 = [0.10, 0.40, 0.60, 0.95]^{\top}$: the wide gap between $f(0.60) = -0.1494$ and $f(0.95) = +12.3033$ straddles the narrow global canyon near $x^{\ast} = 0.7572$ ( $f^{\ast} = -6.0207$ ) without resolving it, leaving the 4-point incumbent at $f(0.10) = -0.6566$ adjacent to Forrester's deceptive left local minimum ( $f \approx -0.99$ near $x \approx 0.14$ ). With unit prior variance $\sigma_f^2 = 1.0$, the surrogate first probes $x_5 = 0.1575$ to test how deep that observed dip goes; once hyperparameter fitting scales $\sigma_f^2 \approx 30.7$ to the data range (Section 4 and Exercise 2) and rules out the shallow left dip, the wide uncertainty band across $[0.60, 0.95]$ drives subsequent queries straight into the true global well.
 #
 # ### Numerical Watch-Outs
 #
@@ -163,7 +164,7 @@ print(f"Max discrepancy vs engbayesopt: mean = {mean_err:.2e}, var = {var_err:.2
 # %% [markdown]
 # ## 4. Library Workflow and Publication Visuals
 #
-# We now benchmark the full `engbayesopt` workflow at a fixed total budget of $T = 12$ evaluations on Forrester's function (`Tier 1` analytical benchmark minimization). First, we inspect a single representative campaign (`n_init=4, n_iter=8`) alongside the four-point fitted posterior; second, we aggregate simple regret $r_t$ across 20 independent seeds for Latin hypercube sampling (`baselines.lhs_search`), uniform random search (`baselines.random_search`), and Bayesian optimization (`bo.optimize`), contrasted against the deterministic 12-point grid (`baselines.grid_search`).
+# We now benchmark the full `engbayesopt` workflow at a fixed total budget of $T = 12$ evaluations on Forrester's function (`Tier 1` analytical benchmark minimization). First, we inspect a single representative campaign (`n_init=4, n_iter=8`) alongside the four-point fitted posterior; second, we aggregate simple regret $r_t$ across 12 independent seeds for Latin hypercube sampling (`baselines.lhs_search`), uniform random search (`baselines.random_search`), and Bayesian optimization (`bo.optimize`), contrasted against the deterministic 12-point grid (`baselines.grid_search`).
 
 # %%
 f_obj = bm.forrester
@@ -197,7 +198,7 @@ table(summary_rows, ["Strategy (T = 12)", "Median best f", "Median regret r_12",
 
 assert len(bo_12["y"]) == 12, "Total BO evaluation count must match budget T = 12"
 assert bo_12["best_y"] - f_star < 1e-4, f"Single-run BO regret too large: {bo_12['best_y'] - f_star}"
-assert float(np.median(reg_bo_all[:, -1])) < 1e-3, "Median 20-seed BO simple regret must be < 1e-3"
+assert float(np.median(reg_bo_all[:, -1])) < 1e-3, "Median 12-seed BO simple regret must be < 1e-3"
 assert float(np.median(reg_bo_all[:, -1])) < 0.01 * reg_grid[-1], "BO must improve over 12-pt grid by > 100x"
 
 # %%
@@ -218,7 +219,7 @@ ax1.fill_between(
 ax1.scatter(X4[:, 0], y4, color="#111111", s=32, zorder=4, label="4 observations")
 ax1.set_xlabel(r"Design variable $x$ (-)")
 ax1.set_ylabel(r"Objective $f(x)$ (-)")
-ax1.set_xlim(0.0, 1.0)
+ax1.set_xlim(-0.03, 1.03)
 ax1.set_ylim(-9.0, 18.0)
 ax1.legend(loc="upper left", fontsize=7.8)
 panel_label(ax1, "(a)", x=0.80, y=0.95)
@@ -250,7 +251,7 @@ cbar = fig.colorbar(sc, ax=ax2, ticks=[1, 4, 8], pad=0.02)
 cbar.set_label("Sequential step", fontsize=8.5)
 ax2.set_xlabel(r"Design variable $x$ (-)")
 ax2.set_ylabel(r"Objective $f(x)$ (-)")
-ax2.set_xlim(0.0, 1.0)
+ax2.set_xlim(-0.03, 1.03)
 ax2.set_ylim(-9.0, 18.0)
 ax2.legend(loc="upper left", fontsize=7.8)
 panel_label(ax2, "(b)", x=0.88, y=0.95)
@@ -292,7 +293,7 @@ ax.text(4.65, 1.5e-2, "Sequential EI starts", fontsize=8.2, color="#444444")
 
 ax.set_xlabel("Cumulative objective evaluations $t$ (-)")
 ax.set_ylabel(r"Simple regret $r_t = f_{\min,t} - f^{\ast}$ (-)")
-ax.set_xlim(1, 12)
+ax.set_xlim(0.75, 12.25)
 ax.set_ylim(1e-6, 15.0)
 ax.legend(loc="lower left", fontsize=7.8)
 
@@ -303,7 +304,7 @@ show_figure(fig, "ch00_regret_comparison")
 #
 # - **Figure 1(a) — Surrogate belief from 4 observations:** The dashed gray curve is the true Forrester benchmark (unknown to the algorithm), the solid cobalt curve is the fitted Matérn $\nu = 5/2$ posterior mean $\mu_4(x)$, and the pale-ice ribbon is the $\pm 2\sigma_4(x)$ credible band. Notice how the band pinches to near-zero width at the four black data markers and swells over unsampled spans, turning missing data into an explicit map of plausible improvement.
 # - **Figure 1(b) — Sequential concentration of budget:** Gray squares mark the four initial space-filling evaluations (`bo.initial_design`), while the circles colored from cool plum to deep carmine along the Josey palette trace sequential choices $1 \dots 8$. Early steps probe uncertain regions; later steps cluster tightly on the vertical crimson dotted line at $x^{\ast} = 0.7572$, reaching $f_{\min, 12} = -6.02072$ ( $r_{12} = 1.6 \times 10^{-5}$ ).
-# - **Figure 2 — Multi-seed simple regret trajectories:** Up to $t = 4$ (left of the vertical dotted divider), Bayesian optimization uses the same Latin hypercube initial design as non-adaptive sampling and exhibits comparable regret ( $r_4 \approx 1.8$ ). Immediately after sequential Expected Improvement begins at $t = 5$, median BO regret drops by more than four orders of magnitude by $t = 12$, whereas the deterministic 12-point grid stalls at $r_{12} = 0.435$ because its fixed mesh spacing straddles the narrow well.
+# - **Figure 2 — Multi-seed simple regret trajectories:** Up to $t = 4$ (left of the vertical dotted divider), Bayesian optimization evaluates its four-point Latin hypercube initial design without sequential feedback and exhibits high median regret ( $r_4 \approx 4.53$, alongside $2.24$ to $3.04$ for the non-adaptive space-filling baselines). Immediately after sequential Expected Improvement begins at $t = 5$, median BO regret drops by more than five orders of magnitude to $r_{12} \approx 1.1 \times 10^{-5}$, whereas the deterministic 12-point grid stalls at $r_{12} = 0.435$ because its fixed mesh spacing straddles the narrow well.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions

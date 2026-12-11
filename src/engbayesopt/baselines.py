@@ -57,6 +57,8 @@ def nelder_mead(f, bounds, x0=None, rng=None, max_evals: int = 100, n_restarts: 
     Pass ``n_restarts > 1`` to restart from fresh random points whenever a simplex converges or consumes
     its share of ``max_evals``.
     """
+    if max_evals < 1:
+        raise ValueError("max_evals must be >= 1")
     rng = rng if rng is not None else np.random.default_rng(0)
     log_X, log_y = [], []
     d = len(bounds)
@@ -64,6 +66,8 @@ def nelder_mead(f, bounds, x0=None, rng=None, max_evals: int = 100, n_restarts: 
     restarts = max(1, int(n_restarts))
 
     def g(x):
+        if len(log_y) >= max_evals:
+            return float(np.min(log_y))
         v = float(f(x))
         log_X.append(np.array(x, float))
         log_y.append(v)
@@ -73,7 +77,11 @@ def nelder_mead(f, bounds, x0=None, rng=None, max_evals: int = 100, n_restarts: 
         remaining = max_evals - len(log_y)
         if remaining <= 0:
             break
-        per_restart = remaining if r_idx == restarts - 1 else max(d + 2, remaining // (restarts - r_idx))
+        per_restart = (
+            remaining
+            if r_idx == restarts - 1
+            else min(remaining, max(d + 2, remaining // (restarts - r_idx)))
+        )
         if r_idx == 0 and x0 is not None:
             u0 = bm.to_unit(np.asarray(x0, float), bounds)
         else:

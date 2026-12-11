@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "engbayesopt"
-version = "1.0.0"
+version = "1.1.0"
 description = "Bayesian optimization from scratch in pure NumPy: Gaussian processes with analytic marginal-likelihood gradients, acquisition functions, constrained, multi-objective, multi-fidelity, and random-forest variants, stratified validation, and 40 executed Jupyter notebooks."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -79,7 +79,7 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 120
-extend-exclude = ["notebooks/*.ipynb", "solutions/*.ipynb", "_build"]
+extend-exclude = ["notebooks/*.ipynb", "solutions/*.ipynb", "_build", "build"]
 target-version = "py310"
 
 [tool.ruff.lint]

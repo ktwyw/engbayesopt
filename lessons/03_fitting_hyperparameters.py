@@ -35,8 +35,8 @@
 # \log p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta}) = \underbrace{-\frac{1}{2} \mathbf{r}^{\top}\mathbf{K}_y^{-1}\mathbf{r}}_{\text{data-fit term}} \underbrace{- \sum_{i=1}^n \log L_{ii}}_{\text{complexity penalty}} \underbrace{- \frac{n}{2}\log(2\pi)}_{\text{normalization}}.
 # $$
 #
-# - **Data-fit term** $-\frac{1}{2}\mathbf{r}^{\top}\boldsymbol{\alpha}$ (with $\boldsymbol{\alpha} = \mathbf{K}_y^{-1}\mathbf{r}$ ): measures Mahalanobis residual error; shrinking $\ell$ or $\sigma_n^2$ increases flexibility and generally makes this term less negative.
-# - **Complexity penalty** $-\frac{1}{2}\log\det \mathbf{K}_y = -\sum_{i=1}^n \log L_{ii}$: equals minus the logarithmic volume of the prior predictive ellipsoid; overly flexible short-lengthscale kernels spread probability mass across vast function spaces and pay a steep determinant penalty (**Bayesian Occam's razor**).
+# - **Data-fit term** ${-\frac{1}{2}\mathbf{r}^{\top}\boldsymbol{\alpha}}$ (with $\boldsymbol{\alpha} = \mathbf{K}_y^{-1}\mathbf{r}$ ): measures Mahalanobis residual error; shrinking $\ell$ or $\sigma_n^2$ increases flexibility and generally makes this term less negative.
+# - **Complexity penalty** ${-\frac{1}{2}\log\det \mathbf{K}_y = -\sum_{i=1}^n \log L_{ii}}$: equals minus the logarithmic volume of the prior predictive ellipsoid; overly flexible short-lengthscale kernels spread probability mass across vast function spaces and pay a steep determinant penalty (**Bayesian Occam's razor**).
 #
 # ### Analytic Gradient with Respect to Log-Hyperparameters
 #
@@ -149,7 +149,7 @@ assert sf2_z20 > 200.0 * sf2_c20, f"Uncentered zero-mean GP should severely infl
 # Inspect the four rows of the table carefully:
 #
 # - **Near-centered target (`shift = 0.0`):** Because $\sin(2\pi x)$ has true mean zero and sample average $\bar{y} = -0.2024$, both specifications perform almost identically with positive log marginal likelihoods: `mean="zero"` attains $+1.9649$ ( $\sigma_f^2 = 0.8434$, $\ell = 0.2505$ ) while `mean="constant"` attains $+1.8980$ ( $\sigma_f^2 = 0.8844$, $\ell = 0.2536$ ).
-# - **Shifted baseline (`shift = 20.0`, e.g., reactor yield around $20\%$ or temperature in $^{\circ}\mathrm{C}$ ):** With `mean="constant"`, subtracting $m_0 = \bar{y} = 19.7976$ leaves $\mathbf{r} = \mathbf{y} - \bar{y}\mathbf{1}_n$ completely invariant, so $\ell = 0.2536$, $\sigma_f^2 = 0.8844$, $\sigma_n^2 = 0.0139$, and $\log p = +1.8980$ remain unchanged to nine decimal places. With `mean="zero"`, however, the GP must explain a $+20$ offset as a single draw from a zero-mean Gaussian: it inflates the prior signal variance nearly three hundredfold to $\sigma_f^2 = 246.28$, stretches the lengthscale to $\ell = 0.6252$, and drops the log marginal likelihood by $9.37$ nats down to $-7.4679$. This is why `gp.GP` defaults to `mean="constant"` and `bo.fit_model` additionally standardizes $\mathbf{y}$.
+# - **Shifted baseline (`shift = 20.0`, e.g., reactor yield around $20\%$ or temperature in $^{\circ}\mathrm{C}$ ):** With `mean="constant"`, subtracting $m_0 = \bar{y} = 19.7976$ leaves $\mathbf{r} = \mathbf{y} - \bar{y}\mathbf{1}_n$ completely invariant, so $\ell = 0.2536$, $\sigma_f^2 = 0.8844$, $\sigma_n^2 = 0.0139$, and $\log p = +1.8980$ remain unchanged to nine decimal places. With `mean="zero"`, however, the GP must explain a $+20$ offset as a single draw from a zero-mean Gaussian: it inflates the prior signal variance nearly three hundredfold to $\sigma_f^2 = 246.28$, stretches the lengthscale to $\ell = 0.6252$, and drops the log marginal likelihood by $9.37$ nats down to $\log p = -7.4679$. This is why `gp.GP` defaults to `mean="constant"` and `bo.fit_model` additionally standardizes $\mathbf{y}$.
 #
 # ### Numerical Watch-Outs
 #
@@ -218,9 +218,9 @@ ax1.axvline(ell_opt_slice, ls=":", color=COLORS["crimson"], lw=1.1)
 ax1.set_xlabel(r"Lengthscale $\ell$ (-)")
 ax1.set_ylabel("Log-likelihood contribution (nats)")
 ax1.set_xlim(ell_sweep[0], ell_sweep[-1])
-ax1.set_ylim(-26.0, 26.0)
-ax1.legend(loc="lower right", fontsize=7.3)
-panel_label(ax1, "(a)")
+ax1.set_ylim(-26.0, 40.0)
+ax1.legend(loc="upper left", fontsize=7.1)
+panel_label(ax1, "(a)", x=0.88, y=0.93)
 
 ax2.fill_between(
     xx_ext[:, 0],
@@ -253,7 +253,7 @@ show_figure(fig, "ch03_lml_decomposition")
 # %% [markdown]
 # ### How to Read Figure 1
 #
-# - **Figure 1(a) — Built-in Occam trade-off:** Holding $\sigma_f^2 = 1.0$ and $\sigma_n^2 = 0.04$ fixed on the 20-point dataset, shortening $\ell$ toward $10^{-2}$ monotonically improves the cerulean data-fit curve toward zero while driving the coral complexity curve steeply positive; lengthening $\ell > 0.5$ simplifies the determinant ( $\det \mathbf{K}_y$ shrinks) but incurs a quadratic data-fit collapse because stiff functions cannot bend through a full sine period. Their sum peaks cleanly at $\ell \approx 0.244$ (vertical crimson dotted line).
+# - **Figure 1(a) — Built-in Occam trade-off:** Holding $\sigma_f^2 = 1.0$ and $\sigma_n^2 = 0.04$ fixed on the 20-point dataset, shortening $\ell$ toward $10^{-2}$ keeps the cerulean data-fit term modest near ${-5}$ while depressing the coral complexity contribution ${-\sum_i \log L_{ii}}$ down toward $+4$ (larger prior covariance volume $\det \mathbf{K}_y$ ); conversely, lengthening $\ell > 0.5$ rewards simplicity by driving ${-\sum_i \log L_{ii}}$ above $+24$ ( $\det \mathbf{K}_y$ shrinks as rows become collinear) but triggers a steep quadratic data-fit collapse because overly stiff functions cannot bend through a full sine period. Their sum peaks cleanly at $\ell \approx 0.244$ (vertical crimson dotted line).
 # - **Figure 1(b) — Baseline-shift distortion under `mean="zero"`:** Inside the densely sampled interval $[0.05, 0.95]$, both models track the shifted data points ( $y + 20$ ). The moment predictions step toward the edges $x \in [-0.25, 0]$ or $[1.0, 1.25]$, the zero-mean GP pulls its mean violently downward toward $0$ and balloons its $\pm 2\sigma$ band (peach shading) because its fitted prior amplitude was forced up to $\sigma_f = \sqrt{246.3} \approx 15.7$. Centering via `mean="constant"` (cobalt curve and pale-ice band) preserves calibrated uncertainty $\sigma_f \approx 0.94$.
 
 # %% [markdown]
@@ -261,14 +261,14 @@ show_figure(fig, "ch03_lml_decomposition")
 #
 # ### Key Takeaways
 #
-# - **Marginal likelihood balances fit against covariance volume:** $-\frac{1}{2}\mathbf{r}^{\top}\mathbf{K}_y^{-1}\mathbf{r}$ rewards fidelity while $-\sum_i \log L_{ii}$ penalizes excess prior flexibility, estimating $(\boldsymbol{\ell}, \sigma_f^2, \sigma_n^2)$ directly from training data without held-out folds.
+# - **Marginal likelihood balances fit against covariance volume:** ${-\frac{1}{2}\mathbf{r}^{\top}\mathbf{K}_y^{-1}\mathbf{r}}$ rewards fidelity while ${-\sum_i \log L_{ii}}$ penalizes excess prior flexibility, estimating $(\boldsymbol{\ell}, \sigma_f^2, \sigma_n^2)$ directly from training data without held-out folds.
 # - **Analytic trace gradients enable quasi-Newton fitting:** Once $\mathbf{K}_y = \mathbf{L}\mathbf{L}^{\top}$ is factored, $\mathbf{W} = \boldsymbol{\alpha}\boldsymbol{\alpha}^{\top} - \mathbf{K}_y^{-1}$ yields all log-parameter gradients in $\mathcal{O}(n^2)$ operations per parameter.
 # - **Always center or standardize engineering targets:** Fitting `mean="zero"` to uncentered responses inflates $\sigma_f^2$, distorts $\ell$, and corrupts exploration bands near domain boundaries.
 #
 # ### Self-Check Questions
 #
 # 1. **Question:** How can the marginal likelihood estimate $\sigma_n^2 \approx 0.04$ on 20 distinct $x_i$ values when no input location was ever replicated twice?  
-#    **Answer:** Under a smooth kernel like RBF or Matérn $5/2$, nearby observations separated by $\Delta x \ll \ell$ must vary coherently; point-to-point fluctuations shorter than $\ell$ would require a prohibitively large $-\frac{1}{2}\log\det \mathbf{K}_y$ penalty to interpolate, so the likelihood attributes that high-frequency residual energy to $\sigma_n^2 \mathbf{I}_n$.
+#    **Answer:** Under a smooth kernel like RBF or Matérn $5/2$, nearby observations separated by $\Delta x \ll \ell$ must vary coherently; point-to-point fluctuations shorter than $\ell$ would require a prohibitively large ${-\frac{1}{2}\log\det \mathbf{K}_y}$ penalty to interpolate, so the likelihood attributes that high-frequency residual energy to $\sigma_n^2 \mathbf{I}_n$.
 #
 # 2. **Question:** Looking at $\partial \log p / \partial \theta_j = \frac{1}{2}\operatorname{tr}[(\boldsymbol{\alpha}\boldsymbol{\alpha}^{\top} - \mathbf{K}_y^{-1})\partial \mathbf{K}_y / \partial \theta_j]$, what expectation condition holds at a stationary point in expectation over $\mathbf{y} \sim \mathcal{N}(m_0\mathbf{1}, \mathbf{K}_y)$?  
 #    **Answer:** Since $\boldsymbol{\alpha} = \mathbf{K}_y^{-1}\mathbf{r}$ with $\mathbb{E}[\mathbf{r}\mathbf{r}^{\top}] = \mathbf{K}_y$, we have $\mathbb{E}[\boldsymbol{\alpha}\boldsymbol{\alpha}^{\top}] = \mathbf{K}_y^{-1}\mathbf{K}_y\mathbf{K}_y^{-1} = \mathbf{K}_y^{-1}$, so $\mathbb{E}[\mathbf{W}] = \mathbf{0}$: the gradient vanishes in expectation at the true generating covariance matrix.

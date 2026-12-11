@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Solutions · 05 — The Bayesian Optimisation Loop in One Dimension
+# # Solutions · 05 — The Bayesian Optimization Loop in One Dimension
 #
 # Worked solutions for [Chapter 05](../notebooks/05_the_loop_in_one_dimension.ipynb). Every exercise includes mathematical strategy notes, self-verifying quantitative `assert` checks, and interpretation matched directly to the printed numerical tables.
 
@@ -61,10 +61,10 @@ for it in range(1, 7):
     ip = int(np.argmax(ei_p))
     u_next_p = u_grid[ip]
 
-    # 3. Rescaled physical UNSTANDARDIZED loop (raw targets inside [-6, 6] log-param box)
+    # 3. Rescaled physical UNSTANDARDIZED loop (raw targets inside fixed [-6, 6] log-param box)
     U_r = bm.to_unit(T_raw, bounds_T)
     m_r = gp.GP(kn.Matern(np.array([0.3]), 1.0, 2.5), noise=1e-6, mean="constant", fit_noise=False)
-    m_r.fit(U_r, y_raw, n_starts=4, rng=R(10 + it))
+    m_r.fit(U_r, y_raw, n_starts=4, rng=R(10 + it), bounds=[(-6.0, 6.0), (-6.0, 6.0)])
     pr = m_r.predict(u_grid)
     ei_r = acq.expected_improvement(pr["mean"], pr["std"], float(y_raw.min()))
     ir = int(np.argmax(ei_r))

@@ -1,8 +1,8 @@
 # %% [markdown]
-# # Chapter 11 · Unknown Constraints
+# # 11 · Unknown Constraints
 #
-# **Companion Book / Course:** *Engineering Bayesian Optimisation* (v1.0.0) — Part II: Extensions to Engineering Workflows  
-# **Prerequisites:** [Chapter 05 (The Bayesian Optimisation Loop)](./05_the_bo_loop.ipynb), Gaussian process regression, Karush--Kuhn--Tucker (KKT) optimality conditions  
+# **Course:** *Bayesian Optimization from Scratch in Python* — Part IV: Engineering Extensions  
+# **Prerequisites:** [Chapter 05 (The Loop in One Dimension)](05_the_loop_in_one_dimension.ipynb), Gaussian process regression, Karush–Kuhn–Tucker (KKT) optimality conditions  
 # **Estimated Study Time:** 65 minutes
 #
 # ---
@@ -27,16 +27,16 @@
 #
 # $$\min_{\mathbf{x} \in \mathcal{X}} f(\mathbf{x}) \quad \text{subject to} \quad c_j(\mathbf{x}) \le 0, \qquad j = 1, \dots, m$$
 #
-# At a smooth constrained local minimum $\mathbf{x}^{\ast}$ satisfying constraint qualification, the Karush--Kuhn--Tucker (KKT) conditions require primal feasibility $c_j(\mathbf{x}^{\ast}) \le 0$, dual multipliers $\lambda_j^{\ast} \ge 0$, complementary slackness $\lambda_j^{\ast} c_j(\mathbf{x}^{\ast}) = 0$, and stationarity $\nabla f(\mathbf{x}^{\ast}) + \sum_{j=1}^m \lambda_j^{\ast} \nabla c_j(\mathbf{x}^{\ast}) = \mathbf{0}$ (plus box-bound terms). Two distinct geometric regimes arise:
-# 1. **Strictly interior optimum [$c_j(\mathbf{x}^{\ast}) < 0$ for all $j$]:** Complementary slackness forces $\lambda_j^{\ast} = 0$ and $\nabla f(\mathbf{x}^{\ast}) = \mathbf{0}$. For example, the 2-D Branin surface has three unconstrained global minima $(f^{\ast} = 5/(4\pi) \approx 0.3979)$: $(-\pi, 12.275)$ at squared radius $r^2 = 160.55$, $(9.4248, 2.475)$ at $r^2 = 94.95$, and $(\pi, 2.275)$ at $r^2 = 15.05$. Imposing $c_A(\mathbf{x}) = x_1^2 + x_2^2 - 50 \le 0$ eliminates the first two minima while leaving $(\pi, 2.275)$ **strictly interior** $(c_A = -34.95 < 0)$.
-# 2. **Boundary-active optimum [$c_j(\mathbf{x}^{\ast}) = 0$ for at least one $j$]:** Tightening the disk to $c_B(\mathbf{x}) = x_1^2 + x_2^2 - 12 \le 0$ excludes all three unconstrained minima $(15.05 > 12)$. The constrained optimum moves onto the active circle $x_1^2 + x_2^2 = 12$ with $\lambda^{\ast} > 0$ and $\nabla f(\mathbf{x}^{\ast}) = -2\lambda^{\ast}\mathbf{x}^{\ast}$, requiring the optimiser to probe right up to the zero-contour $c_B(\mathbf{x}) = 0$.
+# At a smooth constrained local minimum $\mathbf{x}^{\ast}$ satisfying constraint qualification, the Karush–Kuhn–Tucker (KKT) conditions require primal feasibility $c_j(\mathbf{x}^{\ast}) \le 0$, dual multipliers $\lambda_j^{\ast} \ge 0$, complementary slackness $\lambda_j^{\ast} c_j(\mathbf{x}^{\ast}) = 0$, and stationarity $\nabla f(\mathbf{x}^{\ast}) + \sum_{j=1}^m \lambda_j^{\ast} \nabla c_j(\mathbf{x}^{\ast}) = \mathbf{0}$ (plus box-bound terms). Two distinct geometric regimes arise:
+# 1. **Strictly interior optimum (where $c_j(\mathbf{x}^{\ast}) < 0$ across all constraints):** Complementary slackness forces $\lambda_j^{\ast} = 0$ and $\nabla f(\mathbf{x}^{\ast}) = \mathbf{0}$. For example, the 2-D Branin surface has three unconstrained global minima $(f^{\ast} = 5/(4\pi) \approx 0.3979)$: $(-\pi, 12.275)$ at squared radius $r^2 = 160.55$, $(9.4248, 2.475)$ at $r^2 = 94.95$, and $(\pi, 2.275)$ at $r^2 = 15.05$. Imposing $c_A(\mathbf{x}) = x_1^2 + x_2^2 - 50 \le 0$ eliminates the first two minima while leaving $(\pi, 2.275)$ **strictly interior** $(c_A = -34.95 < 0)$.
+# 2. **Boundary-active optimum (where $c_j(\mathbf{x}^{\ast}) = 0$ holds for at least one index):** Tightening the disk to $c_B(\mathbf{x}) = x_1^2 + x_2^2 - 12 \le 0$ excludes all three unconstrained minima $(15.05 > 12)$. The constrained optimum moves onto the active circle $x_1^2 + x_2^2 = 12$ with $\lambda^{\ast} > 0$ and $\nabla f(\mathbf{x}^{\ast}) = -2\lambda^{\ast}\mathbf{x}^{\ast}$, requiring the optimiser to probe right up to the zero-contour $c_B(\mathbf{x}) = 0$.
 #
 # ### 2.2 Expected Feasible Improvement and Unstandardization
 # Given $n$ joint evaluations $\mathcal{D}_n = \{(\mathbf{x}_i, y_i, \mathbf{c}_i)\}_{i=1}^n$, we fit one GP to the objective $f$ and $m$ conditionally independent GPs to the continuous constraint margins $c_1, \dots, c_m$ (Gardner et al. 2014; Gelbart, Snoek & Adams 2014). Let $\mathcal{F}_n = \{i \in \{1,\dots,n\} : \max_{1 \le j \le m} c_{i,j} \le 0\}$ denote the index set of feasible observations. When $\mathcal{F}_n \neq \emptyset$, the incumbent is the best *feasible* observation $f_{\min}^{\text{feas}} = \min_{i \in \mathcal{F}_n} y_i$. Defining the feasible improvement utility $I_{\text{feas}}(\mathbf{x}) = \max(0, f_{\min}^{\text{feas}} - f(\mathbf{x})) \prod_{j=1}^m \mathbb{I}[c_j(\mathbf{x}) \le 0]$ and taking expectations under conditional independence of the posterior GPs yields Expected Feasible Improvement:
 #
 # $$\operatorname{EFI}(\mathbf{x}) = \operatorname{EI}\left(\mathbf{x}; f_{\min}^{\text{feas}}\right) \prod_{j=1}^m P\left(c_j(\mathbf{x}) \le 0 \mid \mathcal{D}_n\right) = \operatorname{EI}\left(\mathbf{x}; f_{\min}^{\text{feas}}\right) \prod_{j=1}^m \Phi\left(-\frac{\mu_{c_j}(\mathbf{x})}{\sigma_{c_j}(\mathbf{x})}\right)$$
 #
-# **Critical unstandardization identity:** Numerical GP solvers fit standardized targets $\tilde{c}_{i,j} = (c_{i,j} - \bar{c}_j)/s_{c_j}$ so kernel variance bounds remain scale-free. The standardized GP predicts $\tilde{\mu}_{c_j}(\mathbf{x})$ and $\tilde{\sigma}_{c_j}(\mathbf{x})$, whereas physical feasibility requires $c_j(\mathbf{x}) \le 0$, which is equivalent to $\tilde{c}_j(\mathbf{x}) \le -\bar{c}_j / s_{c_j}$ [not $\tilde{c}_j(\mathbf{x}) \le 0$]. Converting back to physical units via $\mu_{c_j}(\mathbf{x}) = \bar{c}_j + s_{c_j}\tilde{\mu}_{c_j}(\mathbf{x})$ and $\sigma_{c_j}(\mathbf{x}) = s_{c_j}\tilde{\sigma}_{c_j}(\mathbf{x})$ (`con_scales` in `engbayesopt.constraints`) is mandatory:
+# **Critical unstandardization identity:** Numerical GP solvers fit standardized targets $\tilde{c}_{i,j} = (c_{i,j} - \bar{c}_j)/s_{c_j}$ so kernel variance bounds remain scale-free. The standardized GP predicts $\tilde{\mu}_{c_j}(\mathbf{x})$ and $\tilde{\sigma}_{c_j}(\mathbf{x})$, whereas physical feasibility requires $c_j(\mathbf{x}) \le 0$, which is equivalent to $\tilde{c}_j(\mathbf{x}) \le -\bar{c}_j / s_{c_j}$ (rather than $\tilde{c}_j(\mathbf{x}) \le 0$ in standardized units). Converting back to physical units via $\mu_{c_j}(\mathbf{x}) = \bar{c}_j + s_{c_j}\tilde{\mu}_{c_j}(\mathbf{x})$ and $\sigma_{c_j}(\mathbf{x}) = s_{c_j}\tilde{\sigma}_{c_j}(\mathbf{x})$ (`con_scales` in `engbayesopt.constraints`) is mandatory:
 #
 # $$P(c_j(\mathbf{x}) \le 0 \mid \mathcal{D}_n) = \Phi\left(-\frac{\bar{c}_j + s_{c_j}\tilde{\mu}_{c_j}(\mathbf{x})}{s_{c_j}\tilde{\sigma}_{c_j}(\mathbf{x})}\right)$$
 #
@@ -49,7 +49,7 @@
 #
 # | Symbol | Meaning | Units / Domain |
 # | :--- | :--- | :--- |
-# | $c_j(\mathbf{x})$ | $j$-th black-box inequality constraint [feasible iff $c_j(\mathbf{x}) \le 0$] | Physical constraint units |
+# | $c_j(\mathbf{x})$ | The $j\text{-th}$ black-box inequality constraint (feasible if and only if $c_j(\mathbf{x}) \le 0$ holds) | Physical constraint units |
 # | $\mathcal{F}_n$ | Feasible observation index set $\{i : \max_j c_{i,j} \le 0\}$ | Subset of $\{1, \dots, n\}$ |
 # | $f_{\min}^{\text{feas}}$ | Best observed objective value among feasible points $i \in \mathcal{F}_n$ | Objective units |
 # | $\bar{c}_j, s_{c_j}$ | Empirical mean and standard deviation of constraint $j$ (`con_scales`) | Physical constraint units |
@@ -149,7 +149,7 @@ print(
 # ## 4. Library Workflow and Publication Visuals
 #
 # ### 4.1 Interior vs. Boundary-Active Constrained Branin Optima
-# We first contrast the two circular constraint regimes on 2-D Branin [$n_{\text{init}} = 8$, $n_{\text{iter}} = 22$, 30 evaluations total]:
+# We first contrast the two circular constraint regimes on 2-D Branin (with $n_{\text{init}} = 8$ and $n_{\text{iter}} = 22$, giving 30 evaluations total):
 # - **Loose disk $x_1^2 + x_2^2 \le 50$:** excludes $(-\pi, 12.275)$ $(r^2 = 160.55)$ and $(9.4248, 2.475)$ $(r^2 = 94.95)$, while $(\pi, 2.275)$ $(r^2 = 15.05 < 50)$ remains strictly interior with $f^{\ast} = 0.3979$.
 # - **Tight disk $x_1^2 + x_2^2 \le 12$:** excludes all three unconstrained minima $(15.05 > 12)$, pushing the exact constrained optimum onto the active boundary $x_1^2 + x_2^2 = 12$.
 
@@ -211,7 +211,13 @@ for ax_i, (res_i, r2_lim, title_i, lbl_i, x_true) in zip(
     ax_i.set_ylabel(r"$x_2$")
     ax_i.set_title(title_i)
     ax_i.legend(loc="upper right", fontsize=7.3)
-    panel_label(ax_i, lbl_i)
+    panel_label(
+        ax_i,
+        lbl_i,
+        x=0.14,
+        y=0.95,
+        bbox={"boxstyle": "round,pad=0.18", "facecolor": "white", "edgecolor": "none", "alpha": 0.86},
+    )
 
 show_figure(fig, "ch11_branin_constraints")
 print(
@@ -223,7 +229,7 @@ print(
 
 # %% [markdown]
 # ### 4.2 Warm-Starting Materials Synthesis from `materials_initial.csv`
-# We now load the 15 logged hydrothermal syntheses in `datasets.path("materials_initial.csv")` over four normalized process variables [$x_1$: precursor ratio, $x_2$: temperature, $x_3$: reaction time, $x_4$: pH]. Decomposition occurs whenever $c(\mathbf{x}) = x_2 + 0.8 x_3 - 1.15 > 0$. Rather than discarding the 15 historical experiments, we warm-start `constraints.optimize_constrained` directly via `X0`, `y0 = -yield`, and `C0` for $n_{\text{iter}} = 20$ sequential syntheses (35 syntheses total). Because `models.materials_yield` has experimental measurement noise [$\sigma_{\varepsilon} = 0.02$, clipped to $[0, 1]$], we compare the raw best feasible observation `-res_mat["best_y"]` against the denoised posterior-mean recommendation `-res_mat["recommend_mean"]` and the true noise-free yield at `res_mat["recommend_x"]`.
+# We now load the 15 logged hydrothermal syntheses in `datasets.path("materials_initial.csv")` over four normalized process variables (precursor ratio $x_1$, temperature $x_2$, reaction time $x_3$, and solution pH $x_4$ values). Decomposition occurs whenever $c(\mathbf{x}) = x_2 + 0.8 x_3 - 1.15 > 0$. Rather than discarding the 15 historical experiments, we warm-start `constraints.optimize_constrained` directly via `X0`, `y0 = -yield`, and `C0` for $n_{\text{iter}} = 20$ sequential syntheses (35 syntheses total). Because `models.materials_yield` has experimental measurement noise (with noise scale $\sigma_{\varepsilon} = 0.02$, clipped to $[0, 1]$ unit yield), we compare the raw best feasible observation `-res_mat["best_y"]` against the denoised posterior-mean recommendation `-res_mat["recommend_mean"]` and the true noise-free yield at `res_mat["recommend_x"]`.
 
 # %%
 mi_df = pd.read_csv(datasets.path("materials_initial.csv"), comment="#")
@@ -316,7 +322,7 @@ axes[0].set_xlim(0.0, 1.0)
 axes[0].set_ylim(0.0, 1.0)
 axes[0].set_xlabel(r"Normalized temperature $x_2$")
 axes[0].set_ylabel(r"Normalized reaction time $x_3$")
-axes[0].set_title("Phase-Purity Boundary in (x2, x3)")
+axes[0].set_title(r"Phase-Purity Boundary in $(x_2, x_3)$")
 axes[0].legend(loc="lower left", fontsize=7.0)
 panel_label(axes[0], "(a)")
 
@@ -333,7 +339,7 @@ axes[1].scatter(
 axes[1].plot(runs_axis, running_best_true, "-", color=COLORS["indigo"], lw=1.8, label="Best noise-free yield")
 axes[1].axhline(true_opt_yield, color=COLORS["carmine"], ls=":", lw=1.3, label=f"True opt. ({true_opt_yield:.3f})")
 axes[1].axvline(15.5, color="#666666", ls="--", lw=1.0)
-axes[1].set_xlabel("Synthesis run index (1--15 logged, 16--35 EFI)")
+axes[1].set_xlabel("Synthesis run (1–15 logged, 16–35 EFI)")
 axes[1].set_ylabel("Phase-pure synthesis yield")
 axes[1].set_title("Warm-Started Synthesis Trajectory")
 axes[1].legend(loc="lower right", fontsize=7.3)
@@ -352,8 +358,8 @@ print(
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
-# - **Figure 1 (`ch11_branin_constraints`):** Both panels show exact $\log_{10} f(x_1, x_2)$ contours of the 2-D Branin surface with the infeasible region $(c(\mathbf{x}) > 0)$ shaded grey beyond the red zero-contour circle and the three unconstrained global minima marked by black `$+$` crosses. In Panel **(a)** $(x_1^2 + x_2^2 \le 50)$, two unconstrained minima lie in the shaded infeasible zone while $(\pi, 2.275)$ sits well inside the feasible disk; EFI locates the interior star without clustering along the circle. In Panel **(b)** $(x_1^2 + x_2^2 \le 12)$, all three `$+$` crosses lie outside the feasible disk; EFI places informative probes right across the active circle boundary $x_1^2 + x_2^2 = 12$ and converges onto the KKT boundary star.
-# - **Figure 2 (`ch11_materials_warmstart`):** Panel **(a)** projects all 35 4-D syntheses onto temperature $x_2$ and reaction time $x_3$ against the phase-decomposition line $x_2 + 0.8x_3 = 1.15$: warm-started EFI probes along the safe side of the boundary to map the decomposition cliff while placing the denoised recommendation star at the feasible interior peak $(x_2, x_3) \approx (0.44, 0.55)$. Panel **(b)** separates the 15 historical CSV syntheses [left of the vertical dashed line, best yield $0.6866$] from the 20 sequential EFI syntheses (runs 16--35): while individual noisy measurements clip at $1.0000$ due to $\sigma_{\varepsilon} = 0.02$ observation noise, the denoised GP recommendation (`recommend_mean`) accurately estimates the true noise-free yield [$0.9439$ vs. global constrained optimum $0.9500$].
+# - **Figure 1 (`ch11_branin_constraints`):** Both panels show exact $\log_{10} f(x_1, x_2)$ contours of the 2-D Branin surface with the infeasible region $(c(\mathbf{x}) > 0)$ shaded grey beyond the red zero-contour circle and the three unconstrained global minima marked by black + crosses. In Panel **(a)** $(x_1^2 + x_2^2 \le 50)$, two unconstrained minima lie in the shaded infeasible zone while $(\pi, 2.275)$ sits well inside the feasible disk; EFI locates the interior star without clustering along the circle. In Panel **(b)** $(x_1^2 + x_2^2 \le 12)$, all three black + crosses lie outside the feasible disk; EFI places informative probes right across the active circle boundary $x_1^2 + x_2^2 = 12$ and converges onto the KKT boundary star.
+# - **Figure 2 (`ch11_materials_warmstart`):** Panel **(a)** projects all 35 4-D syntheses onto temperature $x_2$ and reaction time $x_3$ against the phase-decomposition line $x_2 + 0.8x_3 = 1.15$: warm-started EFI probes along the safe side of the boundary to map the decomposition cliff while placing the denoised recommendation star at the feasible interior peak $(x_2, x_3) \approx (0.40, 0.52)$. Panel **(b)** separates the 15 historical CSV syntheses (left of the vertical dashed line, with best yield $0.6866$ observed) from the 20 sequential EFI syntheses (runs 16–35): while individual noisy measurements overshoot up to $0.9978$ due to $\sigma_{\varepsilon} = 0.02$ observation noise, the denoised GP recommendation (`recommend_mean` equal to $0.9507$ yield) closely tracks the true noise-free yield (giving $0.9424$ at `recommend_x` versus the $0.9500$ global constrained optimum).
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -375,6 +381,6 @@ print(
 #
 # Complete worked solutions with self-verifying assertions and figures are provided in [Worked Solutions](../solutions/11_solutions.ipynb).
 #
-# 1. **Hard Feasibility Threshold vs. Smooth EFI on Boundary-Active Branin:** On the tight boundary-active Branin problem [$c(\mathbf{x}) = x_1^2 + x_2^2 - 12 \le 0$, $n_{\text{init}} = 6$, $n_{\text{iter}} = 14$], compare `constraints.optimize_constrained` against a hard-threshold rule that zeroes out $\operatorname{EI}(\mathbf{x})$ wherever $P(c(\mathbf{x}) \le 0) < 0.50$ [falling back to $\operatorname{PoF}$ if no candidate satisfies $P \ge 0.50$] across 3 seeds (`R(0)` through `R(2)`). Compare median best feasible objective value and median infeasible evaluation count.
+# 1. **Hard Feasibility Threshold vs. Smooth EFI on Boundary-Active Branin:** On the tight boundary-active Branin problem (with constraint $c(\mathbf{x}) = x_1^2 + x_2^2 - 12 \le 0$, $n_{\text{init}} = 6$, and $n_{\text{iter}} = 14$ steps), compare `constraints.optimize_constrained` against a hard-threshold rule that zeroes out $\operatorname{EI}(\mathbf{x})$ wherever $P(c(\mathbf{x}) \le 0) < 0.50$ (falling back to $\operatorname{PoF}$ if no candidate satisfies $P \ge 0.50$ anywhere) across 3 seeds (`R(0)` through `R(2)`). Compare median best feasible objective value and median infeasible evaluation count.
 # 2. **Multi-Constraint Warm-Started Materials Synthesis:** Warm-start from the 15 logged syntheses in `materials_initial.csv` and add a second operational constraint $c_2(\mathbf{x}) = x_1 + x_4 - 1.30 \le 0$ limiting combined precursor ratio and pH alongside thermal phase purity $c_1(\mathbf{x}) = x_2 + 0.8x_3 - 1.15 \le 0$ for $n_{\text{iter}} = 15$ sequential syntheses (`R(7)`). Report how the active second constraint shifts `recommend_x`, `-recommend_mean`, and the true noise-free constrained optimum.
 # 3. **Implement a Standalone Constrained EFI Loop From Scratch:** Without calling `constraints.optimize_constrained`, write a 2-GP constrained BO loop from scratch (including `fit_model`, unstandardized $\operatorname{PoF}$ fallback when $\mathcal{F}_n = \emptyset$, and $\operatorname{EFI}$ maximization) and verify across 3 seeds (`R(10)` through `R(12)`) on tight Branin $(x_1^2 + x_2^2 \le 12)$ that every seed locates the active circle boundary within $0.08$ of the exact constrained minimum.

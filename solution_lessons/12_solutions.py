@@ -1,15 +1,15 @@
 # %% [markdown]
-# # Solutions · 12 — Multi-Objective Optimisation
+# # Solutions · 12 — Multi-Objective Optimization
 #
 # **Companion Chapter:** [Chapter 12](../notebooks/12_multi_objective_optimisation.ipynb)  
-# **Scope:** Quantitative solutions for Exercises 1--3 with self-verifying assertions and publication visuals.
+# **Scope:** Quantitative solutions for Exercises 1–3 with self-verifying assertions and publication visuals.
 #
 # ---
 #
 # ## Exercise 1: Warm-Started EHVI vs. Warm-Started ParEGO on `catalyst_pareto.csv`
 #
 # ### Mathematical Strategy
-# Both `multiobjective.ehvi_loop` and `multiobjective.parego` accept historical warm-start arrays `X0` and `Y0`. Starting from the identical 25 logged experiments in `catalyst_pareto.csv` [initial hypervolume $0.5762$ at fixed reference $\mathbf{r} = [0.0, 1.2]$], EHVI fits two independent GPs per iteration and directly maximizes expected dominated area growth across $n_{\text{cand}} = 200$ candidates, whereas ParEGO draws one random weight vector $\mathbf{w} \in \Delta^1$ per iteration, fits a single GP to $s_{\mathbf{w}}(\tilde{\mathbf{y}})$, and maximizes scalar EI via multi-start L-BFGS. We benchmark both over 3 seeds (`R(10)` through `R(12)`).
+# Both `multiobjective.ehvi_loop` and `multiobjective.parego` accept historical warm-start arrays `X0` and `Y0`. Starting from the identical 25 logged experiments in `catalyst_pareto.csv` (having initial hypervolume $0.5762$ at fixed reference $\mathbf{r} = [0.0, 1.2]$ in minimization coordinates), EHVI fits two independent GPs per iteration and directly maximizes expected dominated area growth across $n_{\text{cand}} = 200$ candidates, whereas ParEGO draws one random weight vector $\mathbf{w} \in \Delta^1$ per iteration, fits a single GP to $s_{\mathbf{w}}(\tilde{\mathbf{y}})$, and maximizes scalar EI via multi-start L-BFGS. We benchmark both over 3 seeds (`R(10)` through `R(12)`).
 
 # %%
 import time
@@ -75,14 +75,14 @@ assert float(np.median(ehvi_arr[:, -1])) >= float(np.median(parego_arr[:, -1]))
 
 # %% [markdown]
 # ### Interpretation of Exercise 1
-# Starting from the 25 logged experiments (`HV = 0.5762`), both warm-started algorithms expand the dominated hypervolume across all 3 seeds (`R(10)`--`R(12)`). Because EHVI fits two independent GPs and directly maximizes expected dominated area growth relative to the front, it achieves a noticeably larger median 10-step hypervolume gain than ParEGO, whose 10 random augmented-Chebyshev rays sample scalarized directions without targeting the largest remaining hypervolume gaps directly.
+# Starting from the 25 logged experiments (`HV = 0.5762`), both warm-started algorithms expand the dominated hypervolume across all 3 seeds (`R(10)`–`R(12)`). Because EHVI fits two independent GPs and directly maximizes expected dominated area growth relative to the front, it achieves a noticeably larger median 10-step hypervolume gain than ParEGO, whose 10 random augmented-Chebyshev rays sample scalarized directions without targeting the largest remaining hypervolume gaps directly.
 #
 # ---
 #
 # ## Exercise 2: Normalized Ideal-Point Knee Selection on the Expanded Catalyst Front
 #
 # ### Mathematical Strategy
-# Given the non-dominated outcome matrix $\mathbf{P} \in \mathbb{R}^{K \times 2}$ [with columns $y_1 = -\text{conversion}$ and $y_2 = \text{cost}$], the utopian ideal vector on the empirical front is $\mathbf{y}^{\text{utopia}} = \min_{i} \mathbf{P}_i$ componentwise, and the empirical nadir vector is $\mathbf{y}^{\text{nadir}} = \max_{i} \mathbf{P}_i$. Affine normalization $\tilde{\mathbf{P}}_i = (\mathbf{P}_i - \mathbf{y}^{\text{utopia}}) / (\mathbf{y}^{\text{nadir}} - \mathbf{y}^{\text{utopia}}) \in [0, 1]^2$ makes the two objectives dimensionless and commensurate; the *utopian-distance knee* $i^{\ast} = \arg\min_{1 \le i \le K} \lVert \tilde{\mathbf{P}}_i \rVert_2$ identifies the balanced compromise closest to simultaneous maximum conversion and minimum cost.
+# Given the non-dominated outcome matrix $\mathbf{P} \in \mathbb{R}^{K \times 2}$ (with columns $y_1 = -\text{conversion}$ and $y_2 = \text{cost}$ in minimization form), the utopian ideal vector on the empirical front is $\mathbf{y}^{\text{utopia}} = \min_{i} \mathbf{P}_i$ componentwise, and the empirical nadir vector is $\mathbf{y}^{\text{nadir}} = \max_{i} \mathbf{P}_i$. Affine normalization $\tilde{\mathbf{P}}_i = (\mathbf{P}_i - \mathbf{y}^{\text{utopia}}) / (\mathbf{y}^{\text{nadir}} - \mathbf{y}^{\text{utopia}}) \in [0, 1]^2$ makes the two objectives dimensionless and commensurate; the *utopian-distance knee* $i^{\ast} = \arg\min_{1 \le i \le K} \lVert \tilde{\mathbf{P}}_i \rVert_2$ identifies the balanced compromise closest to simultaneous maximum conversion and minimum cost.
 
 # %%
 best_ehvi_run = ehvi_runs_list[2]  # Seed R(12), matching Chapter 12 Section 4.2
@@ -199,8 +199,8 @@ axes[1].set_ylim(-0.06, 1.06)
 axes[1].set_xlabel(r"Normalized $-\mathrm{conversion}$ ($\tilde{y}_1$)")
 axes[1].set_ylabel(r"Normalized $\mathrm{cost}$ ($\tilde{y}_2$)")
 axes[1].set_title("Ex. 2: Utopian-Distance Knee Selection")
-axes[1].legend(loc="upper right", fontsize=7.5)
-panel_label(axes[1], "(b)")
+axes[1].legend(loc="upper right", bbox_to_anchor=(0.99, 0.87), fontsize=7.5)
+panel_label(axes[1], "(b)", x=0.96, y=0.95, ha="right")
 
 show_figure(fig, "sol12_multiobjective_diagnostics")
 print(
@@ -210,4 +210,4 @@ print(
 
 # %% [markdown]
 # ### Interpretation of Exercise 3
-# Exact 2-D staircase integration yields $\operatorname{HV}_2(\mathbf{Y}_2, [4, 4]) = 9.0000$, so extruding along $[1.0, 3.0]$ produces an analytical 3-D prism volume of $2.0 \times 9.0000 = 18.0000$. Reference-filtered 3-D Monte Carlo recovers $17.9849$ [$0.084\%$ relative error] and returns bit-for-bit identical output $(17.9849)$ when the out-of-reference point $[-2.0, 0.5, 3.8]$ is appended, confirming complete immunity to bounding-box corruption.
+# Exact 2-D staircase integration yields $\operatorname{HV}_2(\mathbf{Y}_2, [4, 4]) = 9.0000$, so extruding along $[1.0, 3.0]$ produces an analytical 3-D prism volume of $2.0 \times 9.0000 = 18.0000$. Reference-filtered 3-D Monte Carlo recovers $17.9849$ (only $0.084\%$ relative error) and returns bit-for-bit identical output $(17.9849)$ when the out-of-reference point $[-2.0, 0.5, 3.8]$ is appended, confirming complete immunity to bounding-box corruption.

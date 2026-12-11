@@ -16,7 +16,7 @@ from engbayesopt import (
 # ## Exercise 1: 2-D Branin Embedded in 5-D with Three Dummy Axes
 #
 # ### Strategy
-# On $f_{5\text{D}}(\mathbf{u}) = f_{\text{Branin}}(-5 + 15 u_1, 15 u_2)$ over $[0, 1]^5$, coordinates $u_1$ and $u_2$ drive the entire response across $f \in [0.398, 308]$ while $u_3, u_4, u_5$ contribute identically zero variation. Providing `n_init = 12` initial Latin-hypercube runs (roughly $2 d$ points in $d = 5$ dimensions) followed by `n_iter = 28` sequential EI steps for $40$ evaluations total gives marginal-likelihood optimisation enough degrees of freedom to expand $\ell_3, \ell_4, \ell_5 \gg \max(\ell_1, \ell_2)$ reliably across seeds, collapsing relevance $\rho_j = 1/\ell_j$ near zero on all three dummy axes.
+# On $f_{5\text{D}}(\mathbf{u}) = f_{\text{Branin}}(-5 + 15 u_1, 15 u_2)$ over $[0, 1]^5$, coordinates $u_1$ and $u_2$ drive the entire response across $f \in [0.398, 308]$ while $u_3, u_4, u_5$ contribute identically zero variation. Providing `n_init = 12` initial Latin-hypercube runs (roughly $2 d$ points in $d = 5$ dimensions) followed by `n_iter = 28` sequential EI steps for $40$ evaluations total gives marginal-likelihood optimization enough degrees of freedom to expand $\ell_3, \ell_4, \ell_5 \gg \max(\ell_1, \ell_2)$ reliably across seeds, collapsing relevance $\rho_j = 1/\ell_j$ near zero on all three dummy axes.
 
 # %%
 fmin_br = bm.CATALOG["branin"]["fmin"]
@@ -144,7 +144,7 @@ panel_label(ax2, "(b)", x=0.88, y=0.95)
 show_figure(fig, "sol08_ard_relevance")
 
 # %% [markdown]
-# With `n_init = 12` and `n_iter = 28` for $40$ total evaluations, ARD Matérn-5/2 cleanly identifies the active subspace: median lengthscales on $(u_1, u_2)$ remain order $0.5\text{--}1.8$ with relevance $\rho_1 > 1.2$ and $\rho_2 > 0.5$, whereas all three dummy axes $(u_3, u_4, u_5)$ expand to the upper box ceiling $\ell_j \approx 403.4$ with median relevance $\rho_j \approx 0.0025$ (Figure `sol08_ard_relevance`a). Pruning the three dummy coordinates allows ARD to drive median simple regret three orders of magnitude below the isotropic kernel (Figure `sol08_ard_relevance`b).
+# With `n_init = 12` and `n_iter = 28` for $40$ total evaluations, ARD Matérn $5/2$ cleanly identifies the active subspace: median lengthscales on $(u_1, u_2)$ remain $0.5131$ and $1.3282$ with relevance $\rho_1 = 1.9513$ and $\rho_2 = 0.7530$, whereas all three dummy axes $(u_3, u_4, u_5)$ expand to the upper box ceiling $\ell_j \approx 403.4$ with median relevance $\rho_j \approx 0.0025$ (Figure `sol08_ard_relevance`a). Pruning the three dummy coordinates allows ARD to drive median simple regret down to $0.0009$, three orders of magnitude below the isotropic kernel at $1.1842$ (Figure `sol08_ard_relevance`b).
 
 # %% [markdown]
 # ## Exercise 2: Initial Design Allocation Under a Fixed 28-Evaluation Budget on Hartmann-6
@@ -197,7 +197,7 @@ table(
 # ## Exercise 3: Random Linear Subspace Embedding (REMBO-Style BO)
 #
 # ### Strategy
-# Wang et al. (2016) proved that when $f(\mathbf{u})$ depends only on a $d_{\text{eff}}$-dimensional active subspace (here $d_{\text{eff}} = 2$ inside $d = 5$ dimensions), a generic Gaussian random projection $\mathbf{A} \in \mathbb{R}^{5 \times 2}$ has rank $2$ on the active coordinates almost surely, so there exists $\mathbf{z}^{\ast} \in \mathbb{R}^2$ whose active coordinates match $\mathbf{u}^{\ast}_{1:2}$ exactly. However, mapping $\mathbf{u}(\mathbf{z}) = \operatorname{clip}(\mathbf{0.5} + \mathbf{A}\mathbf{z}, 0, 1)$ introduces two practical distortions: (1) $\mathbf{z}^{\ast}$ may fall outside the chosen low-dimensional box $[-2, 2]^2$, and (2) clipping inactive coordinates against $[0, 1]^5$ creates kinked non-stationary ridges along box faces.
+# Wang et al. (2016) proved that when $f(\mathbf{u})$ depends only on an active subspace of dimension $d_{\text{eff}}$ (here $d_{\text{eff}} = 2$ inside $d = 5$ dimensions), a generic Gaussian random projection $\mathbf{A} \in \mathbb{R}^{5 \times 2}$ has rank $2$ on the active coordinates almost surely, so there exists $\mathbf{z}^{\ast} \in \mathbb{R}^2$ whose active coordinates match $\mathbf{u}^{\ast}_{1:2}$ exactly. However, mapping $\mathbf{u}(\mathbf{z}) = \operatorname{clip}(\mathbf{0.5} + \mathbf{A}\mathbf{z}, 0, 1)$ introduces two practical distortions: (1) $\mathbf{z}^{\ast}$ may fall outside the chosen low-dimensional box $[-2, 2]^2$, and (2) clipping inactive coordinates against $[0, 1]^5$ creates kinked non-stationary ridges along box faces.
 
 # %%
 def run_rembo_5d_to_2d(seed, n_eval=40):
@@ -237,4 +237,4 @@ table(
 )
 
 # %% [markdown]
-# The 2-D REMBO embedding optimises inside a low-dimensional GP from iteration 1 and beats 5-D isotropic BO whenever its random plane $\mathbf{0.5} + \mathbf{A}\mathbf{z}$ intersects one of Branin's three global minima inside $[-2, 2]^2$ without severe boundary clipping. However, seed-to-seed variance (75th-percentile spread) is wider than direct 5-D ARD BO because ill-oriented random projections clip active coordinates at $0$ or $1$; in moderate ambient dimensions with $d \le 12$ and axis-aligned process variables, direct ARD Matérn-5/2 avoids random projection distortion altogether.
+# The 2-D REMBO embedding optimizes inside a low-dimensional GP from iteration 1 and beats 5-D isotropic BO whenever its random plane $\mathbf{0.5} + \mathbf{A}\mathbf{z}$ intersects one of Branin's three global minima inside $[-2, 2]^2$ without severe boundary clipping. However, seed-to-seed variance (75th-percentile spread) is wider than direct 5-D ARD BO because ill-oriented random projections clip active coordinates at $0$ or $1$; in moderate ambient dimensions with $d \le 12$ and axis-aligned process variables, direct ARD Matérn $5/2$ avoids random projection distortion altogether.

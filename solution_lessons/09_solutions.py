@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Solutions · 09 — Optimising the Acquisition Function
+# # Solutions · 09 — Optimizing the Acquisition Function
 #
 # Worked solutions for [Chapter 09](../notebooks/09_optimising_the_acquisition.ipynb). Every exercise includes self-verifying quantitative `assert` statements, exact runtime and regret measurements, and publication Figure `sol09_inner_optimiser`.
 
@@ -17,10 +17,10 @@ from engbayesopt import (
 )
 
 # %% [markdown]
-# ## Exercise 1: Analytic Matérn-5/2 `ei_grad` Chain Rule Versus Finite Differences in 6-D
+# ## Exercise 1: Analytic Matérn $5/2$ `ei_grad` Chain Rule Versus Finite Differences in 6-D
 #
 # ### Strategy
-# For the ARD Matérn-5/2 kernel $k(\mathbf{u}_i, \mathbf{u}) = \sigma_f^2 (1 + a + a^2/3) e^{-a}$ with $a = \sqrt{5} r$ and $r = \sqrt{\sum_{j=1}^d (u_{ij} - u_j)^2 / \ell_j^2}$, differentiating with respect to $u_j$ uses the chain rule:
+# For the ARD Matérn $5/2$ kernel $k(\mathbf{u}_i, \mathbf{u}) = \sigma_f^2 (1 + a + a^2/3) e^{-a}$ with $a = \sqrt{5} r$ and $r = \sqrt{\sum_{j=1}^d (u_{ij} - u_j)^2 / \ell_j^2}$, differentiating with respect to $u_j$ uses the chain rule:
 #
 # $$
 # \frac{\mathrm{d}}{\mathrm{d}r}\left[\left(1 + \sqrt{5} r + \frac{5}{3} r^2\right) e^{-\sqrt{5} r}\right] = -\frac{5}{3} r \left(1 + \sqrt{5} r\right) e^{-\sqrt{5} r}, \qquad \frac{\partial r}{\partial u_j} = -\frac{u_{ij} - u_j}{r \ell_j^2}.
@@ -32,7 +32,7 @@ from engbayesopt import (
 # J_{ij}(\mathbf{u}) = \frac{\partial k(\mathbf{u}_i, \mathbf{u})}{\partial u_j} = \frac{5}{3} \sigma_f^2 \left(1 + \sqrt{5} r_i\right) e^{-\sqrt{5} r_i} \frac{u_{ij} - u_j}{\ell_j^2}.
 # $$
 #
-# Substituting $\mathbf{J}(\mathbf{u})$ into $\nabla_{\mathbf{u}}\mu = \mathbf{J}^{\top}\boldsymbol{\alpha}$, $\nabla_{\mathbf{u}}\sigma = -(\mathbf{J}^{\top}\mathbf{C}^{-1}\mathbf{k}) / \sigma$, and `acq.ei_grad` computes both $-\widetilde{\operatorname{EI}}(\mathbf{u})$ and its exact 6-D gradient in a single vectorized Cholesky back-solve without finite-difference loops.
+# Substituting $\mathbf{J}(\mathbf{u})$ into $\nabla_{\mathbf{u}}\mu = \mathbf{J}^{\top}\boldsymbol{\alpha}$, $\nabla_{\mathbf{u}}\sigma = -(\mathbf{J}^{\top}\mathbf{C}^{-1}\mathbf{k}) / \sigma$, and `acq.ei_grad` computes both ${-\widetilde{\operatorname{EI}}(\mathbf{u})}$ and its exact 6-D gradient in a single vectorized Cholesky back-solve without finite-difference loops.
 
 # %%
 h6 = bm.CATALOG["hartmann6"]
@@ -145,8 +145,8 @@ table(
 
 # %% [markdown]
 # All three 5-start L-BFGS implementations converge to the exact same 6-D Expected Improvement peak (`max |analytic - FD| < 10^-6`), while their wall-clock runtimes reveal where inner-loop cost resides:
-# - Pairing `acq.ei_grad` with `model.predict_grad` still executes $2 d = 12$ finite-difference GP predictions per gradient evaluation, so its runtime is comparable to (or slightly slower than) `bo.maximize_acquisition`'s direct finite differences on scalar EI.
-# - Supplying the exact analytic Matérn-5/2 spatial Jacobian $\mathbf{J}(\mathbf{u})$ eliminates all $12$ coordinate perturbation calls per L-BFGS step, cutting per-iteration wall-clock runtime substantially while preserving identical optima.
+# - Pairing `acq.ei_grad` with `model.predict_grad` (`~306 ms` per 5-start step) cuts runtime roughly in half relative to `bo.maximize_acquisition` (`~646 ms`, which perturbs the full scalar acquisition closure across all $2 d = 12$ central-difference evaluations), yet remains bounded by the $2 d = 12$ finite-difference GP predictions inside `predict_grad`.
+# - Supplying the exact analytic Matérn $5/2$ spatial Jacobian $\mathbf{J}(\mathbf{u})$ (`~133 ms`) eliminates all $12$ coordinate perturbation calls per L-BFGS step—running more than twice as fast as `predict_grad + ei_grad` and nearly five times faster than `bo.maximize_acquisition` while preserving identical optima.
 
 # %% [markdown]
 # ## Exercise 2: Multimodality and Plateau Census — EI Versus LCB
@@ -239,7 +239,7 @@ table(
 # ## Exercise 3: Candidate Pool Size and L-BFGS Refinement on 6-D Hartmann-6
 #
 # ### Strategy
-# In $d = 6$ dimensions, pure random candidate pools without gradient refinement require exponentially many samples to land near a sharp acquisition ridge: even $N_{\text{cand}} = 5000$ corresponds to $5000^{1/6} \approx 4.1$ samples per coordinate axis. Across **6 matched random seeds** on 6-D Hartmann-6 (using `n_init = 10, n_iter = 20` for $30$ evaluations), we compare three pure-random inner pools $N_{\text{cand}} \in \{50, 500, 5000\}$ against three pre-screened 5-start bounded L-BFGS configurations $N_{\text{cand}} \in \{100, 500, 2000\}$ powered by Exercise 1's exact analytic Matérn-5/2 `ei_grad` Jacobian, recording both mean wall-clock runtime per seed and exact median terminal simple regret.
+# In $d = 6$ dimensions, pure random candidate pools without gradient refinement require exponentially many samples to land near a sharp acquisition ridge: even $N_{\text{cand}} = 5000$ corresponds to $5000^{1/6} \approx 4.1$ samples per coordinate axis. Across **6 matched random seeds** on 6-D Hartmann-6 (using `n_init = 10, n_iter = 20` for $30$ evaluations), we compare three pure-random inner pools $N_{\text{cand}} \in \{50, 500, 5000\}$ against three pre-screened 5-start bounded L-BFGS configurations $N_{\text{cand}} \in \{100, 500, 2000\}$ powered by Exercise 1's exact analytic Matérn $5/2$ `ei_grad` Jacobian, recording both mean wall-clock runtime per seed and exact median terminal simple regret.
 
 # %%
 n_seeds_ex3 = 6
@@ -312,7 +312,7 @@ for label, nc, ns in configs_ex3:
 
 table(
     rows_ex3,
-    ["Inner Optimiser on 6-D Hartmann-6 (6 seeds)", "Median simple regret", "75th pct regret", "Mean runtime / seed (s)"],
+    ["Inner Optimizer on 6-D Hartmann-6 (6 seeds)", "Median simple regret", "75th pct regret", "Mean runtime / seed (s)"],
     fmt="%.4f",
 )
 
@@ -385,6 +385,6 @@ panel_label(ax2, "(b)", x=0.88, y=0.18)
 show_figure(fig, "sol09_inner_optimiser")
 
 # %% [markdown]
-# The printed 6-seed table and Figure `sol09_inner_optimiser` quantify both sides of the inner-optimisation trade-off in 6 dimensions:
-# - **Pure random pools (`n_starts = 0`):** Increasing $N_{\text{cand}}$ from $50$ to $500$ and $5000$ keeps mean runtime near $1.31\text{--}1.56\ \text{s}$ per seed because vectorized batch GP prediction evaluates thousands of rows in milliseconds, lowering median simple regret from $1.8228$ (`Random 50`) and $1.5377$ (`Random 500`) down to $0.3760$ (`Random 5000`).
-# - **Pre-screened 5-start analytic-gradient bounded L-BFGS:** Pairing Exercise 1's exact Matérn-5/2 spatial Jacobian with 5 bounded L-BFGS starts keeps mean outer-loop runtime down at $3.74\text{--}5.09\ \text{s}$ per 30-evaluation seed while cutting median simple regret dramatically relative to equal-sized random pools (`100 cand + 5 L-BFGS` reaches $0.7657$ and `500 cand + 5 L-BFGS` reaches $0.5500$, nearly three-fold below `Random 500` at $1.5377$ regret). Notice also that on small finite budgets (with $30$ total evaluations in $6$-D space), aggressive inner EI polishing (`2000 cand + 5 L-BFGS`, median $1.2789$ regret) can lock onto whichever local Hartmann-6 basin first scores highest EI, whereas `Random 5000` (at $0.3760$ median regret) retains slight stochastic jitter across basins — illustrating how inner-optimiser precision interacts directly with surrogate uncertainty calibration.
+# The printed 6-seed table and Figure `sol09_inner_optimiser` quantify both sides of the inner-optimization trade-off in 6 dimensions:
+# - **Pure random pools (`n_starts = 0`):** Increasing $N_{\text{cand}}$ from $50$ to $500$ and $5000$ keeps mean runtime near 1.12–1.39 s per seed because vectorized batch GP prediction evaluates thousands of rows in milliseconds, lowering median simple regret from $1.8228$ (`Random 50`) and $1.2971$ (`Random 500`) down to $0.3760$ (`Random 5000`).
+# - **Pre-screened 5-start analytic-gradient bounded L-BFGS:** Pairing Exercise 1's exact Matérn $5/2$ spatial Jacobian with 5 bounded L-BFGS starts keeps mean outer-loop runtime at 3.37–4.35 s per 30-evaluation seed while cutting median simple regret relative to equal-sized random pools (`100 cand + 5 L-BFGS` reaches $1.2390$ and `500 cand + 5 L-BFGS` reaches $0.5388$, well below `Random 500` at $1.2971$ regret). Notice also that on small finite budgets (with $30$ total evaluations in 6-D space), aggressive inner EI polishing (`2000 cand + 5 L-BFGS`, median $0.7120$ regret) can lock onto whichever local Hartmann-6 basin first scores highest EI, whereas `Random 5000` (at $0.3760$ median regret) retains slight stochastic jitter across basins—illustrating how inner-optimizer precision interacts directly with surrogate uncertainty calibration.

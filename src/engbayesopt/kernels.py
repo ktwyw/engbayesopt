@@ -29,8 +29,15 @@ def _as_2d(X) -> np.ndarray:
 
 def sqdist(X1, X2, lengthscale) -> np.ndarray:
     """Squared scaled distances ||(x - x')/l||^2 (l scalar or per dimension)."""
-    A = _as_2d(X1) / lengthscale
-    B = _as_2d(X2) / lengthscale
+    A_raw = _as_2d(X1)
+    B_raw = _as_2d(X2)
+    if A_raw.shape[1] != B_raw.shape[1]:
+        raise ValueError(f"X1 and X2 must have the same number of columns, got {A_raw.shape[1]} and {B_raw.shape[1]}")
+    ls_arr = np.asarray(lengthscale, float)
+    if ls_arr.ndim >= 1 and ls_arr.size > 1 and A_raw.shape[1] != ls_arr.size:
+        raise ValueError(f"Input dimension ({A_raw.shape[1]}) does not match ARD lengthscale dimension ({ls_arr.size})")
+    A = A_raw / ls_arr
+    B = B_raw / ls_arr
     d = (A * A).sum(1)[:, None] + (B * B).sum(1)[None, :] - 2.0 * (A @ B.T)
     return np.maximum(d, 0.0)
 
@@ -56,7 +63,10 @@ class Kernel:
         return copy.deepcopy(self)
 
     def set_params(self, log_params):
-        self.params = np.array(log_params, float)
+        arr = np.asarray(log_params, float).ravel()
+        if len(arr) != len(self.params):
+            raise ValueError(f"Expected {len(self.params)} kernel parameters, got {len(arr)}")
+        self.params = arr.copy()
 
     def diag(self, X):
         """k(x, x) for each row of X, without forming the full matrix (stationary kernels: the variance)."""
@@ -181,16 +191,25 @@ class RationalQuadratic(Kernel):
 
     def k(self, X1, X2):
         ls, v, a = np.exp(self.params)
-        return v * (1.0 + sqdist(X1, X2, ls) / (2.0 * a)) ** (-a)
+        u = sqdist(X1, X2, ls) / (2.0 * a)
+        return v * np.exp(-a * np.log1p(u))
 
     def grads(self, X):
         X = _as_2d(X)
         ls, v, a = np.exp(self.params)
         d2 = sqdist(X, X, ls)
-        base = 1.0 + d2 / (2.0 * a)
-        K = v * base ** (-a)
+        u = d2 / (2.0 * a)
+        log1p_u = np.log1p(u)
+        base = 1.0 + u
+        K = v * np.exp(-a * log1p_u)
         dl = K * d2 / base
-        da = K * (-a * np.log(base) + d2 / (2.0 * base))
+        # Taylor expansion of (-a log(1 + u) + a u / (1 + u)) = a u^2 (-1/2 + 2/3 u - 3/4 u^2 + ...) for small u
+        coeff = np.where(
+            u < 1e-4,
+            a * u * u * (-0.5 + (2.0 / 3.0) * u - 0.75 * u * u + 0.8 * u * u * u),
+            -a * log1p_u + a * u / base,
+        )
+        da = K * coeff
         return [dl, K, da]
 
 
@@ -212,9 +231,13 @@ class Periodic(Kernel):
                     f"Periodic kernel is 1-D (got {X2.shape[1]} columns); pass active_dim=... to select a column"
                 )
             return X2[:, :1]
-        return X2[:, self.active_dim : self.active_dim + 1]
+        idx = self.active_dim if self.active_dim >= 0 else X2.shape[1] + self.active_dim
+        if not (0 <= idx < X2.shape[1]):
+            raise ValueError(f"Periodic active_dim={self.active_dim} out of range for input with {X2.shape[1]} columns")
+        return X2[:, idx : idx + 1]
 
     def _diag(self, X):
+        self._col(X)
         return np.full(len(_as_2d(X)), float(np.exp(self.params[1])))
 
     def k(self, X1, X2):
@@ -243,6 +266,10 @@ class Linear(Kernel):
         self.center = center
         self.names = ["variance"]
 
+    def _diag(self, X):
+        A = _as_2d(X) - self.center
+        return math.exp(self.params[0]) * np.sum(A * A, axis=1)
+
     def k(self, X1, X2):
         A = _as_2d(X1) - self.center
         B = _as_2d(X2) - self.center
@@ -263,8 +290,12 @@ class Sum(Kernel):
 
     @params.setter
     def params(self, v):
+        arr = np.asarray(v, float).ravel()
+        expected = len(self.a.params) + len(self.b.params)
+        if len(arr) != expected:
+            raise ValueError(f"Expected {expected} kernel parameters, got {len(arr)}")
         n = len(self.a.params)
-        self.a.params, self.b.params = np.array(v[:n], float), np.array(v[n:], float)
+        self.a.params, self.b.params = arr[:n].copy(), arr[n:].copy()
 
     def _diag(self, X):
         return self.a.diag(X) + self.b.diag(X)
@@ -287,8 +318,12 @@ class Product(Kernel):
 
     @params.setter
     def params(self, v):
+        arr = np.asarray(v, float).ravel()
+        expected = len(self.a.params) + len(self.b.params)
+        if len(arr) != expected:
+            raise ValueError(f"Expected {expected} kernel parameters, got {len(arr)}")
         n = len(self.a.params)
-        self.a.params, self.b.params = np.array(v[:n], float), np.array(v[n:], float)
+        self.a.params, self.b.params = arr[:n].copy(), arr[n:].copy()
 
     def _diag(self, X):
         return self.a.diag(X) * self.b.diag(X)

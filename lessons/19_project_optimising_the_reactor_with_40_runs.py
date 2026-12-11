@@ -1,13 +1,13 @@
 # %% [markdown]
-# # 19 — Project: Optimising the Reactor with 40 Runs
+# # 19 · Project: Optimizing the Reactor with 40 Runs
 #
 # ## 1. Learning Objectives and Engineering Context
 #
 # Process-development campaigns rarely begin on a blank sheet. More commonly, a pilot plant or synthesis team hands over a small historical operating log with noisy yield assays and authorises a strict remaining experimental budget to deliver a defensible commercial operating recipe.
 #
-# In this capstone project we start from the 12 historical pilot runs in `reactor_initial.csv` and spend **28 additional noisy experimental runs** — a strict total campaign budget of **40 runs** (`12 logged + 28 new = 40 total`) — across four controllable batch-reactor variables: temperature $T \in [140, 200]\text{ }^{\circ}\mathrm{C}$, residence time $t \in [30, 90]\text{ min}$, catalyst loading $c \in [0.5, 2.5]\text{ mol\%}$, and impeller stirring speed $s \in [100, 400]\text{ rpm}$.
+# In this capstone project we start from the 12 historical pilot runs in `reactor_initial.csv` and spend **28 additional noisy experimental runs** — a strict total campaign budget of **40 runs** (`12 logged + 28 new = 40 total`) — across four controllable batch-reactor variables: temperature $T \in [140, 200]\text{ }^{\circ}\mathrm{C}$, residence time $t \in [30, 90]\text{ min}$, catalyst loading $c \in [0.5, 2.5]\text{ wt\%}$, and impeller stirring speed $s \in [100, 400]\text{ rpm}$.
 #
-# **Transparent synthetic testbed disclosure:** To grade every student policy objectively against an exact noise-free ground truth, the black-box oracle `models.reactor(x, rng)` evaluates a closed-form 4-D synthetic response surface corrupted by additive Gaussian assay noise of standard deviation $\sigma_\varepsilon = 1.5\text{ \%}$ yield. Refined by bounded L-BFGS (`models.reactor_optimum()`), its exact continuous noise-free box maximum is $y^{\ast} = 82.3095\text{ \%}$ at $T^{\ast} = 200.0\text{ }^{\circ}\mathrm{C}$, $t^{\ast} = 82.99\text{ min}$, $c^{\ast} = 2.50\text{ mol\%}$, and $s^{\ast} = 400.0\text{ rpm}$. Throughout campaign execution, our algorithms observe **only** noisy calls to the oracle; the noise-free truth is consulted exclusively in the post-campaign grading audit.
+# **Transparent synthetic testbed disclosure:** To grade every student policy objectively against an exact noise-free ground truth, the black-box oracle `models.reactor(x, rng)` evaluates a closed-form 4-D synthetic response surface corrupted by additive Gaussian assay noise of standard deviation $\sigma_\varepsilon = 1.5\text{ \%}$ yield. Refined by bounded L-BFGS (`models.reactor_optimum()`), its exact continuous noise-free box maximum is $y^{\ast} = 82.3095\text{ \%}$ at $T^{\ast} = 200.0\text{ }^{\circ}\mathrm{C}$, $t^{\ast} = 82.99\text{ min}$, $c^{\ast} = 2.50\text{ wt\%}$, and $s^{\ast} = 400.0\text{ rpm}$. Throughout campaign execution, our algorithms observe **only** noisy calls to the oracle; the noise-free truth is consulted exclusively in the post-campaign grading audit.
 #
 # **Learning objectives**
 #
@@ -56,7 +56,7 @@ from engbayesopt import (
 #
 # | Symbol | Meaning | Units / Domain |
 # |---|---|---|
-# | $T, t, c, s$ | Temperature, residence time, catalyst loading, stirring speed | $^{\circ}\mathrm{C}, \text{min}, \text{mol\%}, \text{rpm}$ |
+# | $T, t, c, s$ | Temperature, residence time, catalyst loading, stirring speed | $^{\circ}\mathrm{C}, \text{min}, \text{wt\%}, \text{rpm}$ |
 # | $N_0, N_{\text{new}}, N_{\text{total}}$ | Historical logged runs (12), new experimental budget (28), total runs (40) | $[-]$ |
 # | $q, R_{\text{rounds}}$ | Parallel reactor batch size (1 or 4) and sequential rounds (28 or 7) | $[-]$ |
 # | $y(\mathbf{x}), \mu_{\text{true}}(\mathbf{x})$ | Noisy measured batch yield and latent noise-free reactor yield | $\text{\%}$ |
@@ -134,7 +134,7 @@ assert y0_assay_denoised[idx_raw_best] < y0[idx_raw_best] - 0.5, "Assay noise va
 #
 # 1. **Strict total-budget accounting (`12 + 28 = 40`):** Passing `X0` (12 runs) together with `n_iter = 40` would consume `52` total reactor experiments (`12 + 40`), violating a 40-run project ceiling. Always set `n_iter = (40 - len(X0)) // batch` (`28` for `batch=1`; `7` for `batch=4`) and assert both `oracle_calls == 28` and `len(result["y"]) == 40`.
 # 2. **Historical winner's curse:** Never judge campaign improvement by subtracting `max(y0) = 82.49 %` from noisy yields; `82.49 %` contains $+3.39\text{ \%}$ positive assay noise above Run 3's true noise-free yield of $79.10\text{ \%}$ (the highest true yield among the 12 logged runs).
-# 3. **Stationary GP boundary pull-back:** When true optimal operating conditions sit on equipment limits — here $T = 200\text{ }^{\circ}\mathrm{C}$, $c = 2.5\text{ mol\%}$, and $s = 400\text{ rpm}$ — a constant-mean stationary GP pulls $\hat{\mu}_y(\mathbf{x}_{\text{rec}})$ slightly downward toward the sample mean $\bar{y} \approx 77\text{ \%}$, making posterior-mean predictions slightly conservative near box corners.
+# 3. **Stationary GP boundary pull-back:** When true optimal operating conditions sit on equipment limits — here $T = 200\text{ }^{\circ}\mathrm{C}$, $c = 2.5\text{ wt\%}$, and $s = 400\text{ rpm}$ — a constant-mean stationary GP pulls $\hat{\mu}_y(\mathbf{x}_{\text{rec}})$ slightly downward toward the sample mean $\bar{y} \approx 77\text{ \%}$, making posterior-mean predictions slightly conservative near box corners.
 # 4. **Latent mean SD versus replicate assay SD:** `rec["std"]` from `bo.recommend` quantifies uncertainty in the *true mean yield curve* $\mu_{\text{true}}(\mathbf{x}_{\text{rec}})$; a single confirmation batch at $\mathbf{x}_{\text{rec}}$ has predictive standard deviation $\sqrt{\hat{\sigma}_y^2(\mathbf{x}_{\text{rec}}) + \hat{\sigma}_\varepsilon^2}$.
 
 # %% [markdown]
@@ -227,7 +227,7 @@ opt_true = models.reactor_optimum()
 best_logged_true = max(models.reactor(x) for x in X0)
 run3_true = models.reactor(X0[2])
 
-# Post-hoc grading table across 6 seeds
+# Post-hoc grading table across 4 seeds
 grade_rows = []
 true_yields_by_strat = {}
 for code_k, label_k in (
@@ -242,7 +242,7 @@ for code_k, label_k in (
     )
 
 print(
-    f"Exact continuous box optimum : {opt_true['y']:.4f} % at {dict(zip(factor_cols, opt_true['x'].round(2)))}\n"
+    f"Exact continuous box optimum : {opt_true['y']:.4f} % at { {k: round(float(v), 4) for k, v in zip(factor_cols, opt_true['x'])} }\n"
     f"Best historical true yield   : {best_logged_true:.2f} % (Run 12); Run 3 observed 82.49 % had true yield {run3_true:.2f} %\n"
 )
 table(
@@ -270,22 +270,22 @@ est_noise_sd_A0 = math.sqrt(hpA0["noise"]) * rA0["y_sd"]
 
 print(
     f"\nSeed-0 Strategy A Diagnostics:\n"
-    f"  Recommended recipe  : {dict(zip(factor_cols, campA0['rec_x'].round(2)))}\n"
+    f"  Recommended recipe  : { {k: round(float(v), 4) for k, v in zip(factor_cols, campA0['rec_x'])} }\n"
     f"  Predicted yield     : {campA0['pred_yield']:.2f} +- {campA0['pred_sd']:.2f} % "
     f"(post-hoc true yield = {models.reactor(campA0['rec_x']):.2f} %)\n"
-    f"  Median ARD l_j (6s) : {dict(zip(factor_cols, med_ard_A.round(3)))} -> stirring has longest lengthscale\n"
+    f"  Median ARD l_j (4s) : { {k: round(float(v), 4) for k, v in zip(factor_cols, med_ard_A)} } -> stirring has longest lengthscale\n"
     f"  Estimated assay SD  : {est_noise_sd_A0:.2f} % (true noise SD = 1.50 %)\n"
     f"  LOO std-residual SD : {float(z_loo_A0.std()):.2f} (standardised LOO RMSE = {looA0['rmse']:.3f})"
 )
 assert int(np.argmax(med_ard_A)) == 3, "ARD consistently identifies stirring as the least sensitive factor"
 
-fig, axes = figure(1, 2, width=10.2, height=3.7)
-# Panel (a): Running best true yield evaluated across the 40 runs (median + IQR over 6 seeds) for A, B, C
+fig, axes = figure(1, 2, width=7.2, height=3.1)
+# Panel (a): Running best true yield evaluated across the 40 runs (median + IQR over 4 seeds) for A, B, C
 ev_40 = np.arange(1, N_TOTAL + 1)
 for code_k, lbl_k, col_k, ls_k in (
-    ("A", "Strategy A: Sequential ($q=1$)", COLORS["crimson"], "-"),
-    ("B", "Strategy B: Parallel ($q=4$)", COLORS["cobalt"], "--"),
-    ("C", "Strategy C: LHS Control", COLORS["coral"], "-."),
+    ("A", "A: Sequential ($q=1$)", COLORS["crimson"], "-"),
+    ("B", "B: Parallel ($q=4$)", COLORS["cobalt"], "--"),
+    ("C", "C: LHS Control", COLORS["coral"], "-."),
 ):
     true_trajs = np.array(
         [[models.reactor(x) for x in c["result"]["X"]] for c in campaigns[code_k]],
@@ -299,28 +299,28 @@ for code_k, lbl_k, col_k, ls_k in (
     if code_k in ("A", "C"):
         axes[0].fill_between(ev_40, q25_tr, q75_tr, color=col_k, alpha=0.14)
 
-axes[0].axhline(opt_true["y"], ls=":", color="#333333", lw=1.2, label=f"Exact ceiling $y^{{\\ast}} = {opt_true['y']:.2f}\\%$ ")
+axes[0].axhline(opt_true["y"], ls=":", color="#333333", lw=1.2, label=f"Ceiling $y^{{\\ast}} = {opt_true['y']:.2f}\\%$")
 axes[0].axvline(12.5, ls="--", color="#777777", lw=0.9)
 axes[0].set_xlim(1, 40)
 axes[0].set_ylim(77.5, 82.8)
-axes[0].set_xlabel("Cumulative reactor runs ($1..12$ logged, $13..40$ new) [-]")
-axes[0].set_ylabel("Best true noise-free yield visited [%]")
-axes[0].legend(loc="lower right", fontsize=7.6)
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+axes[0].set_xlabel("Reactor runs (1–12 logged, 13–40 new) [-]")
+axes[0].set_ylabel("Best true yield visited [%]")
+axes[0].legend(loc="lower right", fontsize=7.2)
+panel_label(axes[0], "(a)", x=0.04, y=0.95)
 
-# Panel (b): ARD lengthscales across the 6 seeds of Strategy A
+# Panel (b): ARD lengthscales across the 4 seeds of Strategy A
 x_f = np.arange(4)
-short_names = ["Temp $T$", "Time $t$", "Catalyst $c$", "Stirring $s$"]
+short_names = ["Temp\n$T$", "Time\n$t$", "Cat.\n$c$", "Stir\n$s$"]
 for s_i in range(n_seeds_cap):
     jitter = (s_i - 1.5) * 0.06
-    axes[1].scatter(x_f + jitter, ard_matrix_A[s_i], color=COLORS["cobalt"], s=26, alpha=0.8, zorder=4)
+    axes[1].scatter(x_f + jitter, ard_matrix_A[s_i], color=COLORS["cobalt"], s=24, alpha=0.8, zorder=4)
 axes[1].bar(x_f, med_ard_A, width=0.48, color=COLORS["ice"], edgecolor=COLORS["indigo"], lw=1.2, label="4-seed median $\\ell_j$")
 axes[1].set_yscale("log")
 axes[1].set_xticks(x_f)
 axes[1].set_xticklabels(short_names)
-axes[1].set_ylabel("Fitted unit-cube ARD lengthscale $\\ell_j$ [-]")
-axes[1].legend(loc="upper center", fontsize=8.0)
-panel_label(axes[1], "(b)", x=0.03, y=0.95)
+axes[1].set_ylabel("Unit-cube ARD lengthscale $\\ell_j$ [-]")
+axes[1].legend(loc="upper center", fontsize=7.4)
+panel_label(axes[1], "(b)", x=0.04, y=0.95)
 
 show_figure(fig, "ch19_campaign_progress_and_ard")
 
@@ -333,40 +333,60 @@ c_fix, s_fix = campA0["rec_x"][2], campA0["rec_x"][3]
 X_slice = np.column_stack([TG.ravel(), tG.ravel(), np.full(TG.size, c_fix), np.full(TG.size, s_fix)])
 pred_slice = -bo.predict_original(rA0, X_slice)["mean"].reshape(TG.shape)
 
-fig, axes = figure(1, 2, width=10.2, height=3.8)
+fig, axes = figure(1, 2, width=7.2, height=3.2)
 cf = axes[0].contourf(TG, tG, pred_slice, levels=16, cmap=JOSEY_CMAP)
-cb = fig.colorbar(cf, ax=axes[0], pad=0.02)
+cb = fig.colorbar(cf, ax=axes[0], pad=0.03)
 cb.set_label("GP posterior-mean yield $\\hat{\\mu}_y(T, t)$ [%]")
-axes[0].scatter(X0[:, 0], X0[:, 1], s=28, c="white", edgecolors="black", lw=0.9, label="12 logged runs", zorder=4)
+axes[0].scatter(X0[:, 0], X0[:, 1], s=24, c="white", edgecolors="black", lw=0.85, label="12 logged runs", zorder=4, clip_on=False)
 axes[0].scatter(
-    rA0["X"][12:, 0], rA0["X"][12:, 1], s=24, color=COLORS["crimson"], edgecolors="white", lw=0.5, label="28 BO runs", zorder=5
+    rA0["X"][12:, 0],
+    rA0["X"][12:, 1],
+    s=20,
+    color=COLORS["crimson"],
+    edgecolors="white",
+    lw=0.5,
+    label="28 BO runs",
+    zorder=5,
+    clip_on=False,
 )
 axes[0].scatter(
     [campA0["rec_x"][0]],
     [campA0["rec_x"][1]],
     marker="P",
-    s=95,
+    s=82,
     color=COLORS["indigo"],
     edgecolors="white",
-    lw=0.9,
+    lw=0.85,
     label="BO recommendation",
     zorder=6,
+    clip_on=False,
 )
 axes[0].scatter(
     [opt_true["x"][0]],
     [opt_true["x"][1]],
     marker="*",
-    s=105,
+    s=92,
     color="gold",
     edgecolors="black",
     lw=0.8,
     label="Exact optimum",
     zorder=7,
+    clip_on=False,
 )
+axes[0].set_xlim(140.0, 201.8)
+axes[0].set_ylim(30.0, 90.0)
 axes[0].set_xlabel("Reactor temperature $T$ [$^{\\circ}\\mathrm{C}$]")
 axes[0].set_ylabel("Residence time $t$ [min]")
-axes[0].legend(loc="lower left", fontsize=7.5)
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+leg_rx = axes[0].legend(loc="lower left", fontsize=7.2, frameon=True, facecolor="white", framealpha=0.88, edgecolor="none")
+leg_rx.set_zorder(8)
+panel_label(
+    axes[0],
+    "(a)",
+    x=0.04,
+    y=0.95,
+    bbox={"boxstyle": "round,pad=0.18", "facecolor": "white", "edgecolor": "none", "alpha": 0.86},
+    zorder=8,
+)
 
 y_obs_A0 = -rA0["y"]
 y_loo_A0 = -(rA0["y_mean"] + rA0["y_sd"] * looA0["mean"])
@@ -378,31 +398,31 @@ axes[1].errorbar(
     y_loo_A0[:12],
     yerr=1.96 * sd_loo_A0[:12],
     fmt="s",
-    ms=4.5,
+    ms=4.0,
     color=COLORS["indigo"],
     ecolor=COLORS["sky"],
     elinewidth=1.0,
     capsize=2,
-    label="12 historical runs ($\\pm 1.96\\hat{\\sigma}_{-i}$)",
+    label="12 logged ($\\pm 1.96\\hat{\\sigma}_{-i}$)",
 )
 axes[1].errorbar(
     y_obs_A0[12:],
     y_loo_A0[12:],
     yerr=1.96 * sd_loo_A0[12:],
     fmt="o",
-    ms=4.2,
+    ms=3.8,
     color=COLORS["crimson"],
     ecolor=COLORS["peach"],
     elinewidth=1.0,
     capsize=2,
-    label="28 sequential runs ($\\pm 1.96\\hat{\\sigma}_{-i}$)",
+    label="28 BO runs ($\\pm 1.96\\hat{\\sigma}_{-i}$)",
 )
 axes[1].set_xlim(lims_y)
 axes[1].set_ylim(lims_y)
-axes[1].set_xlabel("Observed noisy batch yield $y_i$ [%]")
-axes[1].set_ylabel("Analytic LOO predicted yield $\\hat{y}_{-i}$ [%]")
-axes[1].legend(loc="upper left", fontsize=7.6)
-panel_label(axes[1], "(b)", x=0.90, y=0.14)
+axes[1].set_xlabel("Observed noisy yield $y_i$ [%]")
+axes[1].set_ylabel("Analytic LOO yield $\\hat{y}_{-i}$ [%]")
+axes[1].legend(loc="upper left", fontsize=7.2)
+panel_label(axes[1], "(b)", x=0.88, y=0.14)
 
 show_figure(fig, "ch19_reactor_surface_and_diagnostics")
 
@@ -413,7 +433,7 @@ print(
     f"=== Engineering Hand-Off Report: Batch Reactor Campaign (40 Total Runs) ===\n"
     f"1. Budget Accounting : 12 historical LHS runs + 28 new sequential runs = 40 total runs.\n"
     f"2. Operating Recipe  : T = {campA0['rec_x'][0]:.1f} C, t = {campA0['rec_x'][1]:.1f} min, "
-    f"c = {campA0['rec_x'][2]:.2f} mol%, s = {campA0['rec_x'][3]:.0f} rpm.\n"
+    f"c = {campA0['rec_x'][2]:.2f} wt%, s = {campA0['rec_x'][3]:.0f} rpm.\n"
     f"3. Yield Forecast    : {campA0['pred_yield']:.2f} +- {campA0['pred_sd']:.2f} % (latent mean +- 1 SD); "
     f"estimated single-batch assay noise SD = {est_noise_sd_A0:.2f} %.\n"
     f"4. Multi-Seed Audit  : Sequential noisy EI achieves {np.median(true_yields_by_strat['A']):.2f} % median true yield "
@@ -427,8 +447,8 @@ print(
 # %% [markdown]
 # ### How to Read Figures 1 and 2
 #
-# - **Figure 1 (`ch19_campaign_progress_and_ard`):** Panel **(a)** tracks the best true noise-free yield visited across all 40 cumulative runs (`1..12` historical log, vertical dashed divider, followed by `13..40` newly allocated trials) across four independent experimental seeds. At final denoised sign-off (`bo.recommend`), **Strategy A** (`batch=1`) achieves `81.47 %` median true yield (`mean 81.55 %`, worst `81.09 %`, best `82.16 %`, median regret `0.84 %`, exceeding `80.5 %` on every seed), **Strategy B** (`batch=4`, seven parallel rounds) achieves `81.37 %` median true yield (`mean 81.28 %`, worst `80.86 %`, best `81.53 %`, median regret `0.94 %`), and the non-sequential **Strategy C** LHS control remains at `79.10 %` median true yield (`mean 79.35 %`, worst `78.74 %`, best `80.47 %`, median regret `3.21 %`). Panel **(b)** plots the fitted unit-cube ARD lengthscales across the four seeds of Strategy A: median lengthscales `[0.944, 1.365, 1.764, 10.217]` for $(T, t, c, s)$ show stirring speed $s$ varying nearly an order of magnitude more gently than temperature, time, and catalyst loading.
-# - **Figure 2 (`ch19_reactor_surface_and_diagnostics`):** Panel **(a)** slices Seed-0 Strategy A's final GP posterior-mean yield surface $\hat{\mu}_y(T, t)$ at the recommended catalyst and stirring settings of $c = 1.67\text{ mol\%}$ and $s = 400\text{ rpm}$. Whereas the 12 historical runs (white circles) span the full plane thinly, the 28 sequential BO trials (crimson circles) cluster along the upper-temperature ridge near $T = 200\text{ }^{\circ}\mathrm{C}$ and $t \approx 81\text{ min}$, placing the recommendation (`80.63 +- 0.46 %` forecast, `81.41 %` true yield) adjacent to the exact continuous ceiling (`82.31 %`, gold star). Panel **(b)** plots closed-form LOO predicted yields $\hat{y}_{-i} \pm 1.96 \hat{\sigma}_{-i}$ against observed noisy yields $y_i$ across all 40 runs, confirming calibrated uncertainty (`LOO std-residual SD = 1.02`, `estimated assay SD = 1.73 %` versus `1.50 %` true).
+# - **Figure 1 (`ch19_campaign_progress_and_ard`):** Panel **(a)** tracks the best true noise-free yield visited across all 40 cumulative runs (`1–12` historical log, vertical dashed divider, followed by `13–40` newly allocated trials) across four independent experimental seeds. At final denoised sign-off (`bo.recommend`), **Strategy A** (`batch=1`) achieves `81.47 %` median true yield (`mean 81.55 %`, worst `81.09 %`, best `82.16 %`, median regret `0.84 %`, exceeding `80.5 %` on every seed), **Strategy B** (`batch=4`, seven parallel rounds) also achieves `81.47 %` median true yield (`mean 81.55 %`, worst `81.34 %`, best `81.92 %`, median regret `0.84 %`), and the non-sequential **Strategy C** LHS control remains at `79.10 %` median true yield (`mean 79.35 %`, worst `78.74 %`, best `80.47 %`, median regret `3.21 %`). Panel **(b)** plots the fitted unit-cube ARD lengthscales across the four seeds of Strategy A: median lengthscales `[0.9441, 1.3648, 1.7638, 10.2191]` for $(T, t, c, s)$ show stirring speed $s$ varying nearly an order of magnitude more gently than temperature, time, and catalyst loading.
+# - **Figure 2 (`ch19_reactor_surface_and_diagnostics`):** Panel **(a)** slices Seed-0 Strategy A's final GP posterior-mean yield surface $\hat{\mu}_y(T, t)$ at the recommended catalyst and stirring settings of $c = 1.67\text{ wt\%}$ and $s = 400\text{ rpm}$. Whereas the 12 historical runs (white circles) span the full plane thinly, the 28 sequential BO trials (crimson circles) cluster along the upper-temperature ridge near $T = 200\text{ }^{\circ}\mathrm{C}$ and $t \approx 81\text{ min}$, placing the recommendation (`80.63 +- 0.46 %` forecast, `81.41 %` true yield) adjacent to the exact continuous ceiling (`82.31 %`, gold star). Panel **(b)** plots closed-form LOO predicted yields $\hat{y}_{-i} \pm 1.96 \hat{\sigma}_{-i}$ against observed noisy yields $y_i$ across all 40 runs, confirming calibrated uncertainty (`LOO std-residual SD = 1.02`, `estimated assay SD = 1.73 %` versus `1.50 %` true).
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -436,7 +456,7 @@ print(
 # **Key takeaways**
 #
 # 1. Warm-starting from historical pilot logs requires denoising observed peaks via `acq.noisy_ei_incumbent` and recommending final operating conditions via posterior-mean maximisation (`bo.recommend`) so lucky measurement spikes never stall the campaign.
-# 2. Within a fixed 40-run budget (`12 logged + 28 new`), sequential noisy EI and 4-reactor parallel local-penalisation batches both concentrate trials along the high-temperature, high-catalyst ridge around $T \approx 200\text{ }^{\circ}\mathrm{C}$, $t \approx 83\text{ min}$, and $c \approx 2.5\text{ mol\%}$, and consistently exceed $80.5\text{ \%}$ true yield across seeds.
+# 2. Within a fixed 40-run budget (`12 logged + 28 new`), sequential noisy EI and 4-reactor parallel local-penalisation batches both concentrate trials along the high-temperature, high-catalyst ridge around $T \approx 200\text{ }^{\circ}\mathrm{C}$, $t \approx 83\text{ min}$, and $c \approx 2.5\text{ wt\%}$, and consistently exceed $80.5\text{ \%}$ true yield across seeds.
 # 3. ARD lengthscales and LOO cross-validation turn a black-box optimisation trace into interpretable chemical-engineering insight: identifying weak stirring sensitivity, verifying assay noise $\hat{\sigma}_\varepsilon \approx 1.5\text{ \%}$, and flagging active equipment-bound constraints for follow-up scale-up studies.
 #
 # **Self-check questions**

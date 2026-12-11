@@ -9,8 +9,8 @@ authors:
     affiliation: "School of Engineering, Nazarbayev University, Astana, Kazakhstan"
     orcid: "https://orcid.org/0000-0002-8488-9833"
     website: "https://research.nu.edu.kz/en/persons/yanwei-wang/"
-version: 1.0.0
-date-released: "2026-12-11"
+version: 1.1.0
+date-released: "2026-12-12"
 license:
   - MIT
   - CC-BY-4.0

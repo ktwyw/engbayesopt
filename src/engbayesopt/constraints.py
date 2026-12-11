@@ -79,6 +79,10 @@ def optimize_constrained(
     """
     if len(bounds) == 0 or any(lo >= hi for lo, hi in bounds):
         raise ValueError("bounds must be non-empty with lo < hi")
+    if len(constraints) == 0:
+        raise ValueError("constraints must be a non-empty sequence of callables")
+    if n_iter < 0 or (X0 is None and n_init < 1):
+        raise ValueError("Require n_iter >= 0 and n_init >= 1")
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
     if X0 is None:
@@ -90,13 +94,13 @@ def optimize_constrained(
         X = np.atleast_2d(np.asarray(X0, float))
         U = bm.to_unit(X, bounds)
         y = np.asarray(y0, float)
-        C = (
-            np.atleast_2d(np.asarray(C0, float))
-            if C0 is not None
-            else np.array([[c(x) for c in constraints] for x in X], float)
-        )
-        if len(X) == 0 or len(X) != len(y) or len(X) != len(C):
-            raise ValueError("X0, y0, and C0 must be non-empty with matching lengths")
+        if C0 is not None:
+            C0_arr = np.asarray(C0, float)
+            C = C0_arr[:, None] if (C0_arr.ndim == 1 and len(constraints) == 1) else np.atleast_2d(C0_arr)
+        else:
+            C = np.array([[c(x) for c in constraints] for x in X], float)
+        if len(X) == 0 or len(X) != len(y) or C.shape != (len(X), len(constraints)):
+            raise ValueError("X0, y0, and C0 must be non-empty with matching shapes")
 
     hist = []
     for it in range(n_iter):

@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 15 — When Bayesian Optimisation Fails
+# # 15 · When Bayesian Optimization Fails
 #
 # ## 1. Learning Objectives and Engineering Context
 #
@@ -48,7 +48,7 @@ from engbayesopt import (
 #
 #    $$f_{\text{needle}}(\mathbf{u}) = -\exp\left(-\frac{\lVert \mathbf{u} - \mathbf{u}^{\ast} \rVert_2^2}{2 w^2}\right)$$
 #
-#    An $N$-point space-filling design has characteristic inter-point spacing $h \sim N^{-1/d}$. Whenever $w \ll N^{-1/d}$, every design point falls several widths away from $\mathbf{u}^{\ast}$ and returns $y_i \approx 0$. Maximum marginal likelihood explains a constant vector of zeros with vanishing signal amplitude or very long lengthscale, producing $\mu_N(\mathbf{u}) \approx 0$ across the domain. Expected improvement reduces to pure gap-filling uncertainty $\sigma_N(\mathbf{u})$, giving GP-BO no directional advantage over uniform random or quasi-random sampling until an evaluation lands within $\lVert \mathbf{u} - \mathbf{u}^{\ast} \rVert_2 \lesssim 2w$ by chance.
+#    A space-filling design of $N$ points has characteristic inter-point spacing $h \sim N^{-1/d}$. Whenever $w \ll N^{-1/d}$, every design point falls several widths away from $\mathbf{u}^{\ast}$ and returns $y_i \approx 0$. Maximum marginal likelihood explains a constant vector of zeros with vanishing signal amplitude or very long lengthscale, producing $\mu_N(\mathbf{u}) \approx 0$ across the domain. Expected improvement reduces to pure gap-filling uncertainty $\sigma_N(\mathbf{u})$, giving GP-BO no directional advantage over uniform random or quasi-random sampling until an evaluation lands within $\lVert \mathbf{u} - \mathbf{u}^{\ast} \rVert_2 \lesssim 2w$ by chance.
 #
 # 2. **Discontinuous regime cliffs (phase transitions, catalyst coking, solver divergence):** Across a step discontinuity $f(u) = \Delta \mathbb{I}(u \ge u_c) + g(u)$ with jump magnitude $\Delta \ne 0$, a stationary $C^\infty$ RBF kernel cannot accommodate a finite jump over a vanishing interval without globally collapsing $\ell \to 0$. Under marginal-likelihood optimisation, the GP compromises either by inflating the global observation noise variance $\hat{\sigma}_\varepsilon^2$ — degrading predictive precision far from the cliff — or by inducing oscillatory overshoot adjacent to $u_c$. Even a rough Matérn $\nu = 1/2$ kernel remains mean-square continuous and smears the step over its global correlation scale $\hat{\ell}$.
 #
@@ -167,7 +167,7 @@ assert hd_rows[-1][3] >= hd_rows[-1][2], "Corners retain at least as much varian
 #
 #   $$f_d(\mathbf{x}) = \frac{1}{d}\sum_{j=1}^d \Bigl[(x_j - 0.35)^2 + 0.15\bigl(1 - \cos(2\pi(x_j - 0.35))\bigr)\Bigr], \qquad \mathbf{x} \in [-1, 1]^d$$
 #
-#   with exact global minimum $f_d^{\ast} = 0$ at $\mathbf{x}^{\ast} = (0.35, \dots, 0.35)$ from $d = 2$ to $d = 20$ under a fixed budget $B = 36$ across five seeds, comparing GP-BO against `baselines.cma_es`, `baselines.nelder_mead`, and `baselines.random_search`, while recording the fraction of sequential GP-BO queries pinned near the hypercube boundary where $\max_j \lvert u_j - 0.5 \rvert > 0.48$.
+#   with exact global minimum $f_d^{\ast} = 0$ at $\mathbf{x}^{\ast} = (0.35, \dots, 0.35)$ from $d = 2$ to $d = 20$ under a fixed budget $B = 36$ across four seeds, comparing GP-BO against `baselines.cma_es`, `baselines.nelder_mead`, and `baselines.random_search`, while recording the fraction of sequential GP-BO queries pinned near the hypercube boundary where $\max_j \lvert u_j - 0.5 \rvert > 0.48$.
 # - **Mode 4 (Heteroscedastic noise table):** Comparing 24-evaluation single-shot homoscedastic GP-BO against a matched-budget `8 x 3 = 24`-evaluation replicated variance-penalised GP-BO on $f_{\text{quiet}}(u) = 2.5(u - 0.22)^2$ when an unstable operating regime for $u \ge 0.55$ injects $\sigma_\varepsilon(u) = 2.2$ versus $\sigma_\varepsilon(u) = 0.01$ for $u < 0.55$.
 
 # %%
@@ -201,9 +201,9 @@ print(
 )
 assert rbf_noise_cliff > 0.02, "Stationary RBF absorbs deterministic cliff jump as artificial global noise"
 
-fig, axes = figure(1, 2, width=10.2, height=3.6)
+fig, axes = figure(1, 2, width=7.2, height=3.1)
 y_true_needle = np.array([f_needle_1d(u) for u in u_dense])
-axes[0].plot(u_dense, y_true_needle, "--", color="#444444", lw=1.3, label="True objective $f_{\\mathrm{needle}}(u)$")
+axes[0].plot(u_dense, y_true_needle, "--", color="#444444", lw=1.3, label="True $f_{\\mathrm{needle}}(u)$")
 axes[0].plot(u_dense, mean_needle, color=COLORS["cobalt"], lw=1.8, label="GP posterior mean")
 axes[0].fill_between(
     u_dense,
@@ -214,21 +214,21 @@ axes[0].fill_between(
     label="GP $\\pm 2\\sigma_N$ band",
 )
 ei_scaled = -0.95 + 0.35 * (ei_needle / max(float(np.max(ei_needle)), 1e-12))
-axes[0].plot(u_dense, ei_scaled, color=COLORS["crimson"], lw=1.4, label="Scaled EI profile (offset)")
-axes[0].scatter(u_obs_needle, y_obs_needle, color="black", s=22, zorder=4, label="8 initial samples")
+axes[0].plot(u_dense, ei_scaled, color=COLORS["crimson"], lw=1.4, label="Scaled EI (offset)")
+axes[0].scatter(u_obs_needle, y_obs_needle, color="black", s=20, zorder=4, label="8 initial samples")
 axes[0].set_xlim(0.0, 1.0)
-axes[0].set_ylim(-1.12, 0.38)
+axes[0].set_ylim(-1.62, 0.40)
 axes[0].set_xlabel("Normalised input $u$ [-]")
 axes[0].set_ylabel("Objective value $f(u)$ [-]")
-axes[0].legend(loc="lower left", fontsize=7.8)
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+axes[0].legend(loc="lower left", fontsize=7.3, ncol=1)
+panel_label(axes[0], "(a)", x=0.04, y=0.95)
 
 y_true_cliff = np.array([f_cliff_1d(u) for u in u_dense])
 mean_rbf_c = mu_c + sd_c * p_rbf_c["mean"]
 std_rbf_c = sd_c * p_rbf_c["std"]
 mean_mat_c = mu_c + sd_c * p_mat_c["mean"]
 axes[1].plot(u_dense, y_true_cliff, "--", color="#444444", lw=1.3, label="True step cliff")
-axes[1].plot(u_dense, mean_rbf_c, color=COLORS["crimson"], lw=1.7, label="RBF posterior mean")
+axes[1].plot(u_dense, mean_rbf_c, color=COLORS["crimson"], lw=1.7, label="RBF mean")
 axes[1].fill_between(
     u_dense,
     mean_rbf_c - 2.0 * std_rbf_c,
@@ -238,13 +238,13 @@ axes[1].fill_between(
     label="RBF $\\pm 2\\sigma_{\\mathrm{pred}}$",
 )
 axes[1].plot(u_dense, mean_mat_c, color=COLORS["cobalt"], lw=1.6, label="Matérn $\\nu = 1/2$ mean")
-axes[1].scatter(u_obs_cliff, y_obs_cliff, color="black", s=22, zorder=4)
+axes[1].scatter(u_obs_cliff, y_obs_cliff, color="black", s=20, zorder=4)
 axes[1].set_xlim(0.0, 1.0)
-axes[1].set_ylim(-2.15, 2.35)
+axes[1].set_ylim(-2.15, 2.50)
 axes[1].set_xlabel("Normalised input $u$ [-]")
 axes[1].set_ylabel("Objective value $f(u)$ [-]")
-axes[1].legend(loc="upper left", fontsize=7.8)
-panel_label(axes[1], "(b)", x=0.90, y=0.14)
+axes[1].legend(loc="upper left", fontsize=7.3)
+panel_label(axes[1], "(b)", x=0.88, y=0.14)
 
 show_figure(fig, "ch15_needle_and_cliff")
 
@@ -377,7 +377,7 @@ print(
 )
 assert np.median(rep_het_reg) < 0.05 * np.median(hom_het_reg), "Matched-budget replication defeats heteroscedastic mirages"
 
-fig, axes = figure(1, 2, width=10.2, height=3.6)
+fig, axes = figure(1, 2, width=7.2, height=3.1)
 cols_4 = palette(4)
 markers_4 = ("o", "s", "^", "D")
 for (name, col), mk in zip(zip(("GP-BO", "CMA-ES", "Nelder-Mead", "Random"), cols_4), markers_4):
@@ -389,9 +389,9 @@ for (name, col), mk in zip(zip(("GP-BO", "CMA-ES", "Nelder-Mead", "Random"), col
         axes[0].fill_between(dims_grid, np.maximum(q25, 1e-5), q75, color=col, alpha=0.14)
 axes[0].set_xticks(dims_grid)
 axes[0].set_xlabel("Input dimension $d$ [-]")
-axes[0].set_ylabel("Median simple regret (36 evals) [-]")
-axes[0].legend(loc="lower right", fontsize=8.0)
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+axes[0].set_ylabel("Median regret (36 evals) [-]")
+axes[0].legend(loc="lower right", fontsize=7.4)
+panel_label(axes[0], "(a)", x=0.04, y=0.95)
 
 axes[1].plot(
     dims_grid,
@@ -399,7 +399,7 @@ axes[1].plot(
     "o-",
     color=COLORS["crimson"],
     lw=1.8,
-    label="Boundary-pinned BO query fraction",
+    label="Boundary BO query frac.",
 )
 axes[1].plot(
     dims_grid,
@@ -407,22 +407,22 @@ axes[1].plot(
     "s--",
     color=COLORS["cobalt"],
     lw=1.7,
-    label="Median interior variance ratio $\\sigma_N^2 / \\sigma_f^2$",
+    label="Interior $\\sigma_N^2 / \\sigma_f^2$",
 )
 axes[1].set_xticks(dims_grid)
-axes[1].set_ylim(-0.04, 1.08)
+axes[1].set_ylim(-0.04, 1.10)
 axes[1].set_xlabel("Input dimension $d$ [-]")
-axes[1].set_ylabel("Dimensionless diagnostic ratio [-]")
-axes[1].legend(loc="lower right", fontsize=8.0)
-panel_label(axes[1], "(b)", x=0.03, y=0.95)
+axes[1].set_ylabel("Dimensionless diagnostic [-]")
+axes[1].legend(loc="lower right", fontsize=7.4)
+panel_label(axes[1], "(b)", x=0.04, y=0.95)
 
 show_figure(fig, "ch15_high_dim_regret")
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
 #
-# - **Figure 1 (`ch15_needle_and_cliff`):** In panel **(a)**, eight equispaced initial evaluations (black dots) straddle the narrow Gaussian well of width $w = 0.015$ (dashed grey curve) without intersecting its support; the fitted Matérn $5/2$ posterior mean (cobalt curve) and $\pm 2\sigma_N$ envelope (pale ice band) collapse onto $f = 0$, while the scaled expected-improvement profile (crimson curve) merely peaks at every inter-sample midpoint. In panel **(b)**, the deterministic step discontinuity at $u_c = 0.52$ forces the $C^\infty$ RBF surrogate (crimson curve and peach predictive band) to absorb the cliff as spurious global observation noise (`0.1183` variance versus `0.000000` for Matérn $\nu = 1/2$ smoothing), widening uncertainty across smooth sub-domains, whereas the rougher Matérn $\nu = 1/2$ mean (cobalt curve) localises the transition without global oscillation.
-# - **Figure 2 (`ch15_high_dim_regret`):** Panel **(a)** plots four-seed median simple regret (with interquartile bands for GP-BO and CMA-ES) after a fixed budget of 36 evaluations on $f_d(\mathbf{x})$ as ambient dimension increases from $d = 2$ to $d = 20$. GP-BO achieves `0.0000` median regret at $d = 2$ and `0.0019` at $d = 4$ (far below Random Search at `0.0590` and `0.1891`), but degrades to `0.1142` at $d = 14$ and `0.1947` at $d = 20$. Panel **(b)** reveals the underlying geometric mechanism: as $d$ grows, the fixed-scale median interior posterior-variance ratio $\sigma_N^2 / \sigma_f^2$ (cobalt dashed squares) saturates toward `1.0` and the fraction of sequential EI queries landing on hypercube faces with $\max_j \lvert u_j - 0.5 \rvert > 0.48$ (crimson circles) climbs from `0.3125` in 2-D to `0.6923` at $d = 14$ and `0.6346` at $d = 20$. Likewise, in the 24-evaluation heteroscedastic experiment, matched `8 x 3` local replication cuts median true regret from `0.4984` to `0.0005`.
+# - **Figure 1 (`ch15_needle_and_cliff`):** In panel **(a)**, eight equispaced initial evaluations (black dots) straddle the narrow Gaussian well of width $w = 0.015$ (dashed grey curve) without intersecting its support; the fitted Matérn $5/2$ posterior mean (cobalt curve) and $\pm 2\sigma_N$ envelope (pale ice band) collapse onto $f = 0$, while the scaled expected-improvement profile (crimson curve) merely peaks at every inter-sample midpoint. In panel **(b)**, the deterministic step discontinuity at $u_c = 0.52$ forces the $C^\infty$ RBF surrogate (crimson curve and peach predictive band) to absorb the cliff as spurious global observation noise (`0.1753` variance versus `0.000000` for Matérn $\nu = 1/2$ smoothing), widening uncertainty across smooth sub-domains, whereas the rougher Matérn $\nu = 1/2$ mean (cobalt curve) localises the transition without global oscillation.
+# - **Figure 2 (`ch15_high_dim_regret`):** Panel **(a)** plots four-seed median simple regret (with interquartile bands for GP-BO and CMA-ES) after a fixed budget of 36 evaluations on $f_d(\mathbf{x})$ as ambient dimension increases from $d = 2$ to $d = 20$. GP-BO achieves `0.0000` median regret at $d = 2$ and `0.0019` at $d = 4$ (far below Random Search at `0.0590` and `0.1891`), but degrades to `0.1268` at $d = 14$ and `0.1944` at $d = 20$. Panel **(b)** reveals the underlying geometric mechanism: as $d$ grows, the fixed-scale median interior posterior-variance ratio $\sigma_N^2 / \sigma_f^2$ (cobalt dashed squares) saturates toward `1.0` and the fraction of sequential EI queries landing on hypercube faces with $\max_j \lvert u_j - 0.5 \rvert > 0.48$ (crimson circles) climbs from `0.3438` in 2-D to `0.7308` at $d = 8$, `0.7115` at $d = 14$, and `0.6346` at $d = 20$. Likewise, in the 24-evaluation heteroscedastic experiment, matched `8 x 3` local replication cuts median true regret from `0.4102` to `0.0005`.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -449,5 +449,5 @@ show_figure(fig, "ch15_high_dim_regret")
 # Complete worked solutions with quantitative verification assertions and publication figures are available in [Worked Solutions](../solutions/15_solutions.ipynb).
 #
 # 1. **Coordinate-scale anisotropy versus unit-cube normalisation and ARD:** Define the rescaled Branin objective $g(x_1, x_2) = f_{\text{Branin}}(-5 + 15 x_1, 15 x_2 / 1000)$ on $[0, 1] \times [0, 1000]$ with budget $B = 30$ (5 initial + 25 sequential evaluations) over five seeds (`0..4`). Compare (a) raw-coordinate GP-BO with an isotropic Matérn $5/2$ kernel, (b) raw-coordinate GP-BO with a 2-D ARD Matérn $5/2$ kernel (`bounds=[(-8, 10), (-8, 10), (-6, 6), (-23, 2)]`), and (c) unit-cube normalised `bo.optimize`. Report median and worst simple regret and verify that unit-cube normalisation lowers median simple regret by more than an order of magnitude relative to raw isotropic GP-BO.
-# 2. **Heteroscedastic and heavy-tailed noise mitigation under matched budgets:** On the 2-D bowl $f_{\text{bowl}}(\mathbf{u}) = 3.0\bigl((u_1 - 0.25)^2 + (u_2 - 0.25)^2\bigr)$ on $[0, 1]^2$ corrupted by heteroscedastic Student-$t_3$ noise $\sigma_\varepsilon(\mathbf{u}) = 0.02$ for $u_1 < 0.55$ and $2.40$ for $u_1 \ge 0.55$, compare across six seeds (`0..5`) at a matched total budget of $B = 36$ oracle calls: (a) 36 single-shot homoscedastic BO evaluations (`noisy=False`, reporting `best_x`), (b) 36 single-shot noisy-EI evaluations reporting `bo.recommend`, and (c) 12 replicated operating states (`3` replicates per state = `36` total oracle calls) optimising the risk-adjusted sample objective $\bar{y}_i + 0.5 s_i$.
+# 2. **Heteroscedastic and heavy-tailed noise mitigation under matched budgets:** On the 2-D bowl $f_{\text{bowl}}(\mathbf{u}) = 3.0\bigl((u_1 - 0.25)^2 + (u_2 - 0.25)^2\bigr)$ on $[0, 1]^2$ corrupted by heteroscedastic Student $t_3$ noise $\sigma_\varepsilon(\mathbf{u}) = 0.02$ for $u_1 < 0.55$ and $2.40$ for $u_1 \ge 0.55$, compare across six seeds (`0..5`) at a matched total budget of $B = 36$ oracle calls: (a) 36 single-shot homoscedastic BO evaluations (`noisy=False`, reporting `best_x`), (b) 36 single-shot noisy-EI evaluations reporting `bo.recommend`, and (c) 12 replicated operating states (`3` replicates per state = `36` total oracle calls) optimising the risk-adjusted sample objective $\bar{y}_i + 0.5 s_i$.
 # 3. **Mitigating high-dimensional boundary collapse via elementary-effects screening (`d = 20`, active `d_e = 2`):** Embed 2-D Branin on the first two coordinates of $[0, 1]^{20}$ (with $u_3, \dots, u_{20}$ completely inert) under a fixed budget $B = 40$ across four seeds (`0..3`). Compare (a) isotropic 20-D GP-BO, (b) 20-D Random Search, and (c) a two-stage Morris elementary-effects screened GP-BO that spends $1 + 20 = 21$ evaluations on one baseline point plus 20 one-at-a-time coordinate perturbations $\Delta = 0.25$ to identify the active coordinates, then spends the remaining $19$ evaluations on GP-BO in the active subspace. Plot all three mitigation studies in a two-panel figure `sol15_mitigations`.

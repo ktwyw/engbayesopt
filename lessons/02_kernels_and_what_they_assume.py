@@ -85,7 +85,7 @@
 # | Matérn $\nu = 5/2$ | Stationary | $C^2$ (twice differentiable) | $1 - \frac{5}{6}r^2 + \frac{5\sqrt{5}}{6}r^3 + \mathcal{O}(r^4)$ | Default BO surrogate for physical responses |
 # | RBF ( $\nu \to \infty$ ) | Stationary | $C^{\infty}$ (infinitely smooth) | $1 - \frac{1}{2}r^2 + \frac{1}{8}r^4 + \mathcal{O}(r^6)$ | Analytic low-noise PDE surfaces |
 # | Rational Quadratic | Stationary | $C^{\infty}$ (multi-scale smooth) | $1 - \frac{1}{2}r^2 + \frac{\alpha + 1}{8\alpha}r^4 + \mathcal{O}(r^6)$ | Multi-scale smooth transport fields |
-# | Periodic | Stationary | $C^{\infty}$ and $p$-periodic | $1 - \frac{2\pi^2}{\ell^2 p^2}(x - x')^2 + \mathcal{O}(\lvert x - x'\rvert^4)$ | Diurnal, rotational, or cyclic forcing |
+# | Periodic | Stationary | $C^{\infty}$, period $p$ | $1 - \frac{2\pi^2}{\ell^2 p^2}(x - x')^2 + \mathcal{O}(\lvert x - x'\rvert^4)$ | Diurnal, rotational, or cyclic forcing |
 # | Linear | Non-stationary | $C^{\infty}$ affine hyperplanes | Non-stationary inner product | Global monotonic baseline drift |
 #
 # | Symbol | Meaning | Dimensions / Units |
@@ -170,8 +170,8 @@ print(f"Max finite-difference error: {max(fd_errs):.2e}; max library discrepancy
 # %% [markdown]
 # ### Numerical Watch-Outs
 #
-# 1. **Catastrophic cancellation in expanded squared distances:** Computing $\lVert \mathbf{a}_i - \mathbf{b}_j \rVert_2^2 = \lVert \mathbf{a}_i \rVert_2^2 + \lVert \mathbf{b}_j \rVert_2^2 - 2\mathbf{a}_i^{\top}\mathbf{b}_j$ via fast BLAS matrix multiplication can yield $-10^{-16}$ on identical rows $\mathbf{a}_i = \mathbf{b}_i$, turning $\sqrt{d^2}$ into `NaN` inside Matérn kernels. Clamping via `np.maximum(d2, 0.0)` before taking square roots is mandatory.
-# 2. **Cusp derivative at $r = 0$ for Matérn $\nu = 1/2$:** Unlike $\nu = 3/2$ and $5/2$, $f_{1/2}(r) = e^{-r}$ has a genuine kink $\mathrm{d}f_{1/2}/\mathrm{d}r = -e^{-r}$ at $r = 0^+$. Along the Gram diagonal $\mathbf{x}_i = \mathbf{x}_i$, $K_{ii} \equiv \sigma_f^2$ does not depend on $\ell_k$, so $\partial K_{ii}/\partial \log \ell_k = 0$ identically; `engbayesopt` evaluates `np.where(r > 0, -np.exp(-r) / r, 0.0) * (-r_k^2)` inside `np.errstate(divide="ignore", invalid="ignore")` so off-diagonal limits $-r_k^2 e^{-r}/r \to 0$ and diagonal zeros remain continuous and `NaN`-free.
+# 1. **Catastrophic cancellation in expanded squared distances:** Computing $\lVert \mathbf{a}_i - \mathbf{b}_j \rVert_2^2 = \lVert \mathbf{a}_i \rVert_2^2 + \lVert \mathbf{b}_j \rVert_2^2 - 2\mathbf{a}_i^{\top}\mathbf{b}_j$ via fast BLAS matrix multiplication can yield ${-10^{-16}}$ on identical rows $\mathbf{a}_i = \mathbf{b}_i$, turning $\sqrt{d^2}$ into `NaN` inside Matérn kernels. Clamping via `np.maximum(d2, 0.0)` before taking square roots is mandatory.
+# 2. **Cusp derivative at $r = 0$ for Matérn $\nu = 1/2$:** Unlike $\nu = 3/2$ and $5/2$, $f_{1/2}(r) = e^{-r}$ has a genuine kink $\mathrm{d}f_{1/2}/\mathrm{d}r = -e^{-r}$ at $r = 0^+$. Along the Gram diagonal $\mathbf{x}_i = \mathbf{x}_i$, $K_{ii} \equiv \sigma_f^2$ does not depend on $\ell_k$, so $\partial K_{ii}/\partial \log \ell_k = 0$ identically; `engbayesopt` evaluates `np.where(r > 0, -np.exp(-r) / r, 0.0) * (-r_k^2)` inside `np.errstate(divide="ignore", invalid="ignore")` so off-diagonal limits ${-r_k^2 e^{-r}/r \to 0}$ and diagonal zeros remain continuous and `NaN`-free.
 # 3. **Over-parameterized ARD in small samples:** Assigning $d$ independent lengthscales adds $d$ hyperparameters to the marginal likelihood optimization. When the training budget is barely larger than dimension ( $n \lesssim 2d$ ), ARD lengthscales can latch onto spurious alignments; isotropic kernels or weakly informative bounds are safer until $n \gtrsim 5d$.
 
 # %% [markdown]
@@ -293,7 +293,7 @@ for idx, curve in enumerate(draws_qp):
 ax1.set_xlabel(r"Time or spatial coordinate $t$ (-)")
 ax1.set_ylabel(r"Quasi-periodic prior $f(t)$ (-)")
 ax1.set_xlim(0.0, 4.0)
-ax1.set_ylim(-2.8, 2.8)
+ax1.set_ylim(-2.9, 3.7)
 ax1.legend(loc="upper right", fontsize=7.6)
 panel_label(ax1, "(a)")
 
@@ -303,15 +303,16 @@ for idx, curve in enumerate(draws_tf):
 ax2.set_xlabel(r"Time or spatial coordinate $t$ (-)")
 ax2.set_ylabel(r"Trend + fluctuation prior $f(t)$ (-)")
 ax2.set_xlim(0.0, 4.0)
+ax2.set_ylim(-2.3, 3.1)
 ax2.legend(loc="upper left", fontsize=7.6)
-panel_label(ax2, "(b)", x=0.88, y=0.14)
+panel_label(ax2, "(b)", x=0.04, y=0.10)
 
 show_figure(fig, "ch02_composite_priors")
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
 #
-# - **Figure 1(a) — Local drop vs. asymptotic tail:** At small separations $r/\ell < 1$, Matérn $\nu = 1/2$ drops linearly ( $1 - r/\ell$ ) while RBF has zero slope ( $1 - \frac{1}{2}(r/\ell)^2$ ), reflecting fine-scale roughness of low-$\nu$ kernels. Beyond $r/\ell \approx 2.1$, however, the curves cross: Gaussian decay $\exp(-r^2/2)$ plunges below the exponential tails $\exp(-\sqrt{2\nu} r)$ of the Matérn family, crossing the $0.05$ correlation threshold earliest ( $r/\ell \approx 2.45$ for RBF vs. $2.65$ for Matérn $5/2$ and $3.00$ for Matérn $1/2$ ).
+# - **Figure 1(a) — Local drop vs. asymptotic tail:** At small separations $r/\ell < 1$, Matérn $\nu = 1/2$ drops linearly ( $1 - r/\ell$ ) while RBF has zero slope ( $1 - \frac{1}{2}(r/\ell)^2$ ), reflecting fine-scale roughness at small smoothness index $\nu$. Beyond $r/\ell \approx 2.1$, however, the curves cross: Gaussian decay $\exp(-r^2/2)$ plunges below the exponential tails $\exp(-\sqrt{2\nu} r)$ of the Matérn family, crossing the $0.05$ correlation threshold earliest ( $r/\ell \approx 2.45$ for RBF vs. $2.65$ for Matérn $5/2$ and $3.00$ for Matérn $1/2$ ).
 # - **Figure 1(b) — Regularity of prior realizations:** All three paths share lengthscale $\ell = 0.20$ and seed `R(0)`, shifted vertically by $2.4$ units for legibility. The $\nu = 1/2$ curve exhibits Brownian-like cusps everywhere, $\nu = 5/2$ bends smoothly with continuous curvature ( $C^2$ ), and RBF filters out all high-wavenumber jitter.
 # - **Figure 2(a)–(b) — Algebra of prior structure:** Multiplying `Periodic` ( $p = 1.0$ ) by `RBF` ( $\ell = 1.6$ ) in panel (a) generates cyclic waveforms whose amplitude and phase gradually drift over multiple periods. Adding `Linear` to `Matern` in panel (b) superimposes localized $C^2$ departures onto global affine slopes of varying inclination.
 

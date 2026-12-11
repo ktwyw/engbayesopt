@@ -2,14 +2,14 @@
 # # Solutions · 14 — Discrete, Categorical, and Log-Scaled Inputs
 #
 # **Companion Chapter:** [Chapter 14](../notebooks/14_discrete_and_categorical_inputs.ipynb)  
-# **Scope:** Quantitative solutions for Exercises 1--3 with self-verifying assertions and publication visuals.
+# **Scope:** Quantitative solutions for Exercises 1–3 with self-verifying assertions and publication visuals.
 #
 # ---
 #
 # ## Exercise 1: Integer Coding vs. ARD One-Hot Encoding Under Adversarial Category Ordering
 #
 # ### Mathematical Strategy
-# Under the adversarial permutation `cats_adv = ["Ni", "Pt", "Cu", "Ru", "Pd"]`, the true optimal catalyst `Pt` [offset $-0.30$] sits at integer index $1$, flanked immediately by the two worst catalysts `Ni` [index $0$, offset $+1.20$] and `Cu` [index $2$, offset $+0.80$]. When a 1-D integer coordinate $u_1 \in [0, 1]$ maps linearly across `[0..4]`, any initial design that samples `Ni` and `Cu` without landing directly in the narrow `Pt` bin $[0.2, 0.4)$ induces a high interpolated GP posterior mean across index $1$, screening `Pt` behind an artificial barrier. By contrast, 5-column ARD one-hot encoding places every catalyst at an orthogonal vertex of $[0, 1]^5$, so high losses on `Ni` and `Cu` never interpolate across `Pt`.
+# Under the adversarial permutation `cats_adv = ["Ni", "Pt", "Cu", "Ru", "Pd"]`, the true optimal catalyst `Pt` (having offset ${-0.30}$ units) sits at integer index $1$, flanked immediately by the two worst catalysts `Ni` (at index $0$, with offset $+1.20$ units) and `Cu` (at index $2$, with offset $+0.80$ units). When a 1-D integer coordinate $u_1 \in [0, 1]$ maps linearly across `[0..4]`, any initial design that samples `Ni` and `Cu` without landing directly in the narrow `Pt` bin $[0.2, 0.4)$ induces a high interpolated GP posterior mean across index $1$, screening `Pt` behind an artificial barrier. By contrast, 5-column ARD one-hot encoding places every catalyst at an orthogonal vertex of $[0, 1]^5$, so high losses on `Ni` and `Cu` never interpolate across `Pt`.
 
 # %%
 from engbayesopt import acquisition as acq, bayesopt as bo, constraints as cn, datasets, forest, kernels as kn, models
@@ -59,7 +59,7 @@ assert float(np.median(oh_bests)) < -0.28
 
 # %% [markdown]
 # ### Interpretation of Exercise 1
-# With a sparse initial budget (`n_init = 4`, `n_iter = 18`, 22 total evaluations across 5 seeds), the adversarial ordering `["Ni", "Pt", "Cu", "Ru", "Pd"]` exposes the structural flaw of 1-D integer coding: whenever the 4 initial points miss the `[0.2, 0.4)` `Pt` bin while sampling its high-loss neighbors `Ni` $(+1.20)$ and `Cu` $(+0.80)$, smooth 1-D GP interpolation erects a high predicted-mean barrier over `Pt` and traps 3 of 5 seeds on the suboptimal `Pd` endpoint [median best loss $0.0000$, `Pt` found on `2 / 5` seeds]. By contrast, 5-D ARD one-hot encoding places every catalyst at an orthogonal simplex vertex so unfavorable observations on `Ni` and `Cu` leave `Pt` unscreened, locating `Pt` near $T = 0.60$ on all `5 / 5` seeds [median best loss $-0.2997$].
+# With a sparse initial budget (`n_init = 4`, `n_iter = 18`, 22 total evaluations across 5 seeds), the adversarial ordering `["Ni", "Pt", "Cu", "Ru", "Pd"]` exposes the structural flaw of 1-D integer coding: whenever the 4 initial points miss the `[0.2, 0.4)` `Pt` bin while sampling its high-loss neighbors `Ni` $(+1.20)$ and `Cu` $(+0.80)$, smooth 1-D GP interpolation erects a high predicted-mean barrier over `Pt` and traps 3 of 5 seeds on the suboptimal `Pd` endpoint (giving median best loss $0.0000$, with `Pt` found on `2 / 5` seeds). By contrast, 5-D ARD one-hot encoding places every catalyst at an orthogonal simplex vertex so unfavorable observations on `Ni` and `Cu` leave `Pt` unscreened, locating `Pt` on `4 / 5` seeds (achieving median best loss ${-0.2997}$ across seeds).
 #
 # ---
 #
@@ -177,7 +177,7 @@ assert float(np.min(raw_b)) < 0.2004 and float(np.min(y_c)) < 0.2004
 
 # %% [markdown]
 # ### Interpretation of Exercise 2
-# Leaving the two `val_loss = 2.0` cliff values unshielded inside a single stationary GP (Strategy A) inflates the surrogate target variance to $0.1088$ — more than triple that of adaptive capping [$0.0334$, Strategy B] and quadrupling converged-only modeling [$0.0271$, Strategy C] — so Strategy A stalls at raw minimum $0.2004$ with recommended noise-free loss $0.2147$. Removing the spike distortion improves both raw observed minima and denoised noise-free recommendations: adaptive capping (Strategy B) reaches raw minimum $0.1971$ and noise-free recommended loss $0.2041$, while decoupling failure classification from a converged-only objective GP via EFI (Strategy C) achieves the lowest raw observed loss $(0.1925)$ and a noise-free recommended loss of $0.2006$ (within $6 \times 10^{-4}$ of the exact $0.2000$ global floor) with zero new diverged runs.
+# Leaving the two `val_loss = 2.0` cliff values unshielded inside a single stationary GP (Strategy A) inflates the surrogate target variance to $0.1088$ — more than triple that of adaptive capping (down to $0.0343$ under Strategy B) and quadrupling converged-only modeling (down to $0.0271$ under Strategy C) — so Strategy A stalls at raw minimum $0.2004$ with recommended noise-free loss $0.2111$. Removing the spike distortion improves both raw observed minima and denoised noise-free recommendations: adaptive capping (Strategy B) reaches raw minimum $0.1919$ and noise-free recommended loss $0.2039$, while decoupling failure classification from a converged-only objective GP via EFI (Strategy C) achieves the lowest raw observed loss $(0.1893)$ and a noise-free recommended loss of $0.2010$ (within $1.0 \times 10^{-3}$ of the exact $0.2000$ global floor) with zero new diverged runs.
 #
 # ---
 #
@@ -279,7 +279,7 @@ panel_label(axes[0], "(a)")
 
 # Panel (b): Exercise 3 parity and uncertainty comparison (scratch total std vs naive between-tree std)
 order_t = np.argsort(y_test)
-axes[1].plot(np.arange(len(y_test)), y_test[order_t], "k--", lw=1.2, label="True conditional f(x)")
+axes[1].plot(np.arange(len(y_test)), y_test[order_t], "k--", lw=1.2, label=r"True conditional $f(\mathbf{x})$")
 axes[1].plot(np.arange(len(y_test)), mean_scr[order_t], "-", color=COLORS["cobalt"], lw=1.6, label="Scratch forest mean")
 axes[1].fill_between(
     np.arange(len(y_test)),
@@ -310,4 +310,4 @@ print(
 
 # %% [markdown]
 # ### Interpretation of Exercise 3
-# When configured with identical `max_features = 3` (`d = 3`), our pure-NumPy bagged regression tree ensemble matches `forest.RandomForest` closely in both predictive RMSE and total predictive standard deviation. Panel **(b)** illustrates why SMAC's law-of-total-variance formula is essential: the outer blue $\pm 2\sigma$ envelope [including within-leaf variance $B^{-1}\sum_b \sigma_b^2$] covers the true conditional curve across the step transition, whereas the narrower coral band (between-tree spread alone) underestimates residual leaf heterogeneity.
+# When configured with identical `max_features = 3` (`d = 3`), our pure-NumPy bagged regression tree ensemble matches `forest.RandomForest` closely in both predictive RMSE and total predictive standard deviation. Panel **(b)** illustrates why SMAC's law-of-total-variance formula is essential: the outer blue $\pm 2\sigma$ envelope (which includes within-leaf variance $B^{-1}\sum_b \sigma_b^2$ in every tree) covers the true conditional curve across the step transition, whereas the narrower coral band (between-tree spread alone) underestimates residual leaf heterogeneity.

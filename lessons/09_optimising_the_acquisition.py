@@ -1,7 +1,7 @@
 # %% [markdown]
-# # 09 · Optimising the Acquisition Function
+# # 09 · Optimizing the Acquisition Function
 #
-# **Companion Course:** Engineering Bayesian Optimisation (`engbayesopt` v1.0.0)  
+# **Companion Course:** Engineering Bayesian Optimization (`engbayesopt` v1.1.0)  
 # **Prerequisites:** Chapters 04–08 (Expected Improvement, sequential BO loop, and multi-dimensional ARD surrogates)  
 # **Estimated Study Time:** 60 minutes
 #
@@ -9,21 +9,21 @@
 #
 # ## 1. Learning Objectives and Engineering Context
 #
-# Bayesian optimisation achieves sample efficiency by replacing an expensive physical experiment—a pilot-reactor campaign or finite-element crash simulation—with an inexpensive inner mathematical optimisation problem at each iteration:
+# Bayesian optimization achieves sample efficiency by replacing an expensive physical experiment—a pilot-reactor campaign or finite-element crash simulation—with an inexpensive inner mathematical optimization problem at each iteration:
 #
 # $$
 # \mathbf{u}_{n+1} = \arg\max_{\mathbf{u} \in [0, 1]^d} \alpha_n(\mathbf{u}).
 # $$
 #
-# While evaluating $\alpha_n(\mathbf{u})$ takes microseconds, **maximising** $\alpha_n(\mathbf{u})$ reliably across $[0, 1]^d$ is numerically challenging. Unlike smooth convex objectives, Expected Improvement surfaces are simultaneously severely **multimodal** (splitting into separate narrow peaks around every evaluated datum) and **exponentially flat** (vanishing to IEEE-754 double-precision zero across huge regions where $\mu_n(\mathbf{u})$ sits several standard deviations above the incumbent). A naive single-start gradient method launched inside a flat plateau takes zero steps; conversely, a pure Cartesian grid explodes exponentially as $m^d$ in $d \ge 4$ dimensions.
+# While evaluating $\alpha_n(\mathbf{u})$ takes microseconds, **maximizing** $\alpha_n(\mathbf{u})$ reliably across $[0, 1]^d$ is numerically challenging. Unlike smooth convex objectives, Expected Improvement surfaces are simultaneously severely **multimodal** (splitting into separate narrow peaks around every evaluated datum) and **exponentially flat** (vanishing to IEEE-754 double-precision zero across huge regions where $\mu_n(\mathbf{u})$ sits several standard deviations above the incumbent). A naive single-start gradient method launched inside a flat plateau takes zero steps; conversely, a pure Cartesian grid explodes exponentially as $m^d$ in $d \ge 4$ dimensions.
 #
-# This chapter derives the exact asymptotic tail decay and chain-rule gradient of Expected Improvement, proves why single-start gradient descent stalls on $z \ll -4$ plateaus, and analyses the two-stage **candidate pre-screening plus top-$k$ bounded L-BFGS** architecture implemented in `bo.maximize_acquisition`.
+# This chapter derives the exact asymptotic tail decay and chain-rule gradient of Expected Improvement, proves why single-start gradient descent stalls on $z \ll -4$ plateaus, and analyzes the two-stage **candidate pre-screening plus top $k$ bounded L-BFGS** architecture implemented in `bo.maximize_acquisition`.
 #
 # ### Learning Objectives
 # By the end of this chapter, you will be able to:
-# - **Conceptual & Mathematical:** Derive the exact chain-rule gradient $\nabla_{\mathbf{u}} \operatorname{EI}(\mathbf{u}) = -\Phi(z)\nabla_{\mathbf{u}}\mu(\mathbf{u}) + \phi(z)\nabla_{\mathbf{u}}\sigma(\mathbf{u})$, prove the Mills'-ratio tail decay $\operatorname{EI}(\mathbf{u}) \asymp \sigma(\mathbf{u})\phi(z)/z^2$ for $z \ll -1$, and explain why single-start local optimisers stall on zero-gradient plateaus.
+# - **Conceptual & Mathematical:** Derive the exact chain-rule gradient $\nabla_{\mathbf{u}} \operatorname{EI}(\mathbf{u}) = -\Phi(z)\nabla_{\mathbf{u}}\mu(\mathbf{u}) + \phi(z)\nabla_{\mathbf{u}}\sigma(\mathbf{u})$, prove the Mills'-ratio tail decay $\operatorname{EI}(\mathbf{u}) \asymp \sigma(\mathbf{u})\phi(z)/z^2$ for $z \ll -1$, and explain why single-start local optimizers stall on zero-gradient plateaus.
 # - **Algorithmic:** Implement analytic spatial GP mean/standard-deviation gradients and multi-start pre-screened bounded L-BFGS from scratch in NumPy, and benchmark grid, pure-random, finite-difference L-BFGS, and analytic-gradient L-BFGS inner solvers.
-# - **Verification:** Verify analytic GP + EI gradients against central differences (`< 1e-6`), demonstrate single-start plateau stagnation quantitatively on 2-D Branin (`ch09_ei_surface_and_starts`), and measure outer-loop simple-regret degradation across 6 matched seeds in 2-D and 6-D when inner maximisation is under-budgeted (`ch09_outer_loop_impact`).
+# - **Verification:** Verify analytic GP + EI gradients against central differences (`< 1e-6`), demonstrate single-start plateau stagnation quantitatively on 2-D Branin (`ch09_ei_surface_and_starts`), and measure outer-loop simple-regret degradation across 6 matched seeds in 2-D and 6-D when inner maximization is under-budgeted (`ch09_outer_loop_impact`).
 
 # %%
 import time
@@ -50,7 +50,7 @@ from engbayesopt import (
 # \operatorname{EI}(\mathbf{u}) = \sigma(\mathbf{u}) \bigl[ z(\mathbf{u}) \Phi(z(\mathbf{u})) + \phi(z(\mathbf{u})) \bigr].
 # $$
 #
-# Two structural mechanisms make $\operatorname{EI}(\mathbf{u})$ non-convex and treacherous for local optimisers:
+# Two structural mechanisms make $\operatorname{EI}(\mathbf{u})$ non-convex and treacherous for local optimizers:
 #
 # 1. **Zero pits at evaluated points:** In noise-free (or low-noise) problems, $\sigma(\mathbf{u}_i) \to 0$ and $\mu(\mathbf{u}_i) \to \tilde{y}_i \ge f_{\min}$ at every training point $\mathbf{u}_i$, forcing $\operatorname{EI}(\mathbf{u}_i) = 0$. Consequently, placing a new observation inside a promising basin carves a deep zero-value crater right at $\mathbf{u}_i$, splitting one smooth objective basin into multiple surrounding acquisition ridges.
 # 2. **Gaussian tail underflow on unpromising plateaus:** Wherever $\mu(\mathbf{u}) > f_{\min} - \xi + 4\sigma(\mathbf{u})$, so that $z(\mathbf{u}) < -4$ holds, integrating the normal tail by parts yields Mills' asymptotic expansion as $z \to -\infty$:
@@ -73,7 +73,7 @@ from engbayesopt import (
 # \end{aligned}
 # $$
 #
-# since $(f_{\min} - \xi - \mu) - \sigma z = 0$ identically whenever $\sigma(\mathbf{u}) > 0$. This clean identity (`acq.ei_grad`) explains plateau stagnation immediately: whenever $z(\mathbf{u}) \ll -4$, both weights $-\Phi(z)$ and $\phi(z)$ vanish exponentially, yielding $\nabla_{\mathbf{u}} \operatorname{EI}(\mathbf{u}) \approx \mathbf{0}$ even where $\nabla_{\mathbf{u}} \mu(\mathbf{u})$ and $\nabla_{\mathbf{u}} \sigma(\mathbf{u})$ are large.
+# since $(f_{\min} - \xi - \mu) - \sigma z = 0$ identically whenever $\sigma(\mathbf{u}) > 0$. This clean identity (`acq.ei_grad`) explains plateau stagnation immediately: whenever $z(\mathbf{u}) \ll -4$, both weights ${-\Phi(z)}$ and $\phi(z)$ vanish exponentially, yielding $\nabla_{\mathbf{u}} \operatorname{EI}(\mathbf{u}) \approx \mathbf{0}$ even where $\nabla_{\mathbf{u}} \mu(\mathbf{u})$ and $\nabla_{\mathbf{u}} \sigma(\mathbf{u})$ are large.
 #
 # For a GP posterior $\mu(\mathbf{u}) = m_0 + \mathbf{k}(\mathbf{u})^{\top}\boldsymbol{\alpha}$ and $\sigma^2(\mathbf{u}) = k(\mathbf{u}, \mathbf{u}) - \mathbf{k}(\mathbf{u})^{\top}\mathbf{C}^{-1}\mathbf{k}(\mathbf{u})$ with stationary kernel $k$, the spatial surrogate gradients are obtained directly from the $n \times d$ kernel Jacobian $J_{ij}(\mathbf{u}) = \partial k(\mathbf{u}_i, \mathbf{u}) / \partial u_j$:
 #
@@ -81,11 +81,11 @@ from engbayesopt import (
 # \nabla_{\mathbf{u}} \mu(\mathbf{u}) = \mathbf{J}(\mathbf{u})^{\top} \boldsymbol{\alpha}, \qquad \nabla_{\mathbf{u}} \sigma(\mathbf{u}) = -\frac{1}{\sigma(\mathbf{u})} \mathbf{J}(\mathbf{u})^{\top} \mathbf{C}^{-1} \mathbf{k}(\mathbf{u}).
 # $$
 #
-# ### Warm-Started Two-Stage Inner Optimisation (`bo.maximize_acquisition`)
+# ### Warm-Started Two-Stage Inner Optimization (`bo.maximize_acquisition`)
 #
 # To combine global basin coverage with fast local superlinear convergence in dimension $d$, `bo.maximize_acquisition` executes two coupled stages on $[0, 1]^d$:
-# 1. **Vectorized global candidate pre-screening:** Draw $N_{\text{cand}}$ space-filling candidates $\mathbf{U}_{\text{cand}} \in [0, 1]^{N_{\text{cand}} \times d}$, evaluate $\alpha_n(\mathbf{U}_{\text{cand}})$ in one matrix-vector GP pass, and sort indices $i_1, \dots, i_k$ corresponding to the **top-$k$** highest values. Pre-screening filters out the zero-gradient desert so initial seeds lie inside elevated attraction basins where $\lVert \nabla_{\mathbf{u}} \alpha_n \rVert > 0$.
-# 2. **Projected-gradient bounded L-BFGS refinement:** Launch `optim.lbfgs` on $-\alpha_n(\mathbf{u})$ subject to box bounds $[0, 1]^d$ from each top-$k$ seed $\mathbf{u}_{i_m}$ for $m = 1, \dots, k$ and retain the best converged point.
+# 1. **Vectorized global candidate pre-screening:** Draw $N_{\text{cand}}$ space-filling candidates $\mathbf{U}_{\text{cand}} \in [0, 1]^{N_{\text{cand}} \times d}$, evaluate $\alpha_n(\mathbf{U}_{\text{cand}})$ in one matrix-vector GP pass, and sort indices $i_1, \dots, i_k$ corresponding to the **top $k$** highest values. Pre-screening filters out the zero-gradient desert so initial seeds lie inside elevated attraction basins where $\lVert \nabla_{\mathbf{u}} \alpha_n \rVert > 0$.
+# 2. **Projected-gradient bounded L-BFGS refinement:** Launch `optim.lbfgs` on ${-\alpha_n(\mathbf{u})}$ subject to box bounds $[0, 1]^d$ from each top $k$ seed $\mathbf{u}_{i_m}$ for $m = 1, \dots, k$ and retain the best converged point.
 #
 # ### Notation and Inner-Solver Quantities
 #
@@ -93,7 +93,7 @@ from engbayesopt import (
 # | :--- | :--- | :--- |
 # | $z(\mathbf{u})$ | Standardized improvement margin $(f_{\min} - \xi - \mu(\mathbf{u}))/\sigma(\mathbf{u})$ | $z \ll -4 \implies$ zero-gradient plateau |
 # | $\nabla_{\mathbf{u}}\mu, \nabla_{\mathbf{u}}\sigma$ | Spatial gradients of GP posterior mean and latent std | `model.predict_grad(u)` or exact kernel Jacobian |
-# | $\nabla_{\mathbf{u}}\operatorname{EI}(\mathbf{u})$ | $-\Phi(z)\nabla_{\mathbf{u}}\mu + \phi(z)\nabla_{\mathbf{u}}\sigma$ | `acq.ei_grad(mean, std, dmean, dstd, best, xi)` |
+# | $\nabla_{\mathbf{u}}\operatorname{EI}(\mathbf{u})$ | ${-\Phi(z)\nabla_{\mathbf{u}}\mu + \phi(z)\nabla_{\mathbf{u}}\sigma}$ | `acq.ei_grad(mean, std, dmean, dstd, best, xi)` |
 # | $N_{\text{cand}}$ | Pre-screening candidate pool size on $[0, 1]^d$ | `n_random` in `bo.maximize_acquisition` (default `1000`) |
 # | $k$ | Number of top pre-screened candidates refined via bounded L-BFGS | `n_starts` in `bo.maximize_acquisition` (default `5`) |
 
@@ -103,7 +103,7 @@ from engbayesopt import (
 # We now derive and code exact analytic spatial GP gradients $\nabla_{\mathbf{u}}\mu(\mathbf{u})$ and $\nabla_{\mathbf{u}}\sigma(\mathbf{u})$ for an ARD RBF kernel in pure NumPy, chain them into `acq.ei_grad`, and verify three numerical facts on a 10-point 2-D Branin posterior:
 # 1. Exact agreement (`< 1e-6`) between our analytic chain-rule $\nabla_{\mathbf{u}}\operatorname{EI}(\mathbf{u})$ and central finite differences of $\operatorname{EI}(\mathbf{u})$.
 # 2. Direct failure of single-start bounded L-BFGS when initialized at a high-mean plateau point where $z < -6$, stalling in $0$ step updates with $\operatorname{EI} < 10^{-12}$.
-# 3. Reliable global peak recovery when warm-starting bounded L-BFGS from the top-$5$ of $N_{\text{cand}} = 500$ pre-screened candidates.
+# 3. Reliable global peak recovery when warm-starting bounded L-BFGS from the top $5$ of $N_{\text{cand}} = 500$ pre-screened candidates.
 
 # %%
 b_cat = bm.CATALOG["branin"]
@@ -200,7 +200,7 @@ table(
 # The analytic gradient matches central finite differences within $10^{-7}$, single-start L-BFGS initialized on the $z < -5$ plateau remains stuck with zero displacement where $\operatorname{EI} \approx 0$, and top-5 candidate pre-screening puts L-BFGS onto steep positive slopes that climb strictly above the best discrete candidate.
 #
 # > **Numerical Watch-Outs:**
-# > - **Zero-gradient plateau stagnation:** Launching L-BFGS from $k = 5$ *unscreened* uniform random points in $d = 6$ dimensions frequently lands all $5$ starts inside $z < -5$ deserts after $30+$ BO iterations, returning a meaningless point. Always pre-screen $N_{\text{cand}} \ge 500$ candidates first and launch L-BFGS from the **top-$k$** highest-acquisition candidates (`np.argsort(-vals)[:n_starts]`).
+# > - **Zero-gradient plateau stagnation:** Launching L-BFGS from $k = 5$ *unscreened* uniform random points in $d = 6$ dimensions frequently lands all $5$ starts inside $z < -5$ deserts after $30+$ BO iterations, returning a meaningless point. Always pre-screen $N_{\text{cand}} \ge 500$ candidates first and launch L-BFGS from the **top $k$** highest-acquisition candidates (`np.argsort(-vals)[:n_starts]`).
 # > - **Non-differentiable cusps at $\sigma(\mathbf{u}) = 0$:** Directly at a noise-free training point $\mathbf{u}_i$, $\sigma(\mathbf{u})$ has a cone-like cusp and $1/\sigma(\mathbf{u})$ diverges; always guard `std <= 0` by returning a zero gradient vector (`acq.ei_grad`).
 # > - **Finite-difference step sizing near box walls:** `bo.maximize_acquisition` uses finite-difference step `1e-5` on `[0, 1]^d` so it works identically across arbitrary composite kernels (`Sum`, `Product`, `Periodic`, `Matern`) without requiring custom spatial kernel Jacobians.
 
@@ -209,7 +209,7 @@ table(
 #
 # ### Anatomy of a 2-D Acquisition Surface and Multi-Start Trajectories (`ch09_ei_surface_and_starts`)
 #
-# On the standard Matérn-5/2 GP fitted via `bo.fit_model` to 10 initial Branin observations, we map both the standardized posterior mean $\tilde{\mu}(\mathbf{u})$ and $\log_{10}(\widetilde{\operatorname{EI}}(\mathbf{u}) + 10^{-12})$ over a $120 \times 120$ grid (`14,400` points), benchmark five inner optimisers in accuracy and runtime, and visualize where unscreened starts stall versus where top-$5$ pre-screened starts converge (Figure 9.1).
+# On the standard Matérn $5/2$ GP fitted via `bo.fit_model` to 10 initial Branin observations, we map both the standardized posterior mean $\tilde{\mu}(\mathbf{u})$ and $\log_{10}(\widetilde{\operatorname{EI}}(\mathbf{u}) + 10^{-12})$ over a $120 \times 120$ grid (`14,400` points), benchmark five inner optimizers in accuracy and runtime, and visualize where unscreened starts stall versus where top $5$ pre-screened starts converge (Figure 9.1).
 
 # %%
 m_m52, mu_m52, sd_m52 = bo.fit_model(U_10, y_10, noise=1e-5, fit_noise=False, rng=R(0))
@@ -285,7 +285,7 @@ table(
         ("500 candidates + 5 L-BFGS (library FD)", val_lib_fd, ms_lib_fd),
         ("500 candidates + 5 L-BFGS (ei_grad + predict_grad)", val_chain, ms_chain),
     ],
-    ["Inner Acquisition Optimiser (2-D)", "Max standardized EI", "Runtime per call (ms)"],
+    ["Inner Acquisition Optimizer (2-D)", "Max standardized EI", "Runtime per call (ms)"],
     fmt="%.5f",
 )
 
@@ -340,7 +340,7 @@ show_figure(fig1, "ch09_ei_surface_and_starts")
 # %% [markdown]
 # ### Outer-Loop Impact in 2-D Versus 6-D Across 6 Matched Random Seeds (`ch09_outer_loop_impact`)
 #
-# Does approximate inner maximisation actually hurt outer-loop physical convergence? We compare three inner solver configurations across **6 matched random seeds** (`n_seeds = 6`, `range(6)`):
+# Does approximate inner maximization actually hurt outer-loop physical convergence? We compare three inner solver configurations across **6 matched random seeds** (`n_seeds = 6`, `range(6)`):
 # 1. **Crude random pool with $N_{\text{cand}} = 40$ and no L-BFGS:** fast per step, poor peak localization.
 # 2. **Medium random pool with $N_{\text{cand}} = 400$ and no L-BFGS:** adequate coverage in $d = 2$, sparse in $d = 6$ where $400^{1/6} \approx 2.71$ points span each axis.
 # 3. **Warm-started L-BFGS with $N_{\text{cand}} = 400$ plus $5$ L-BFGS starts:** `bo.maximize_acquisition`.
@@ -405,7 +405,7 @@ assert outer_rows[2][2] < outer_rows[0][2]
 
 table(
     outer_rows,
-    ["Inner Optimiser (6 seeds)", "2-D Branin median regret (25 evals)", "6-D Hartmann-6 median regret (35 evals)"],
+    ["Inner Optimizer (6 seeds)", "2-D Branin median regret (25 evals)", "6-D Hartmann-6 median regret (35 evals)"],
     fmt="%.5f",
 )
 
@@ -435,22 +435,22 @@ show_figure(fig2, "ch09_outer_loop_impact")
 # ### How to Read Figures 9.1 and 9.2
 #
 # - **Figure 9.1a (`ch09_ei_surface_and_starts`, left):** Filled contour map of the standardized GP posterior mean $\tilde{\mu}(\mathbf{u})$ after 10 observations on 2-D Branin (white circles). Although $\tilde{\mu}(\mathbf{u})$ itself is smooth and gently curved, high-mean regions in the upper-left and lower-right quadrants sit several posterior standard deviations above the incumbent.
-# - **Figure 9.1b (`ch09_ei_surface_and_starts`, right):** Filled contour map of $\log_{10}(\widetilde{\operatorname{EI}}(\mathbf{u}) + 10^{-12})$. Dark plum zones sitting at $-12.0$ mark zero-gradient plateaus where $\widetilde{\operatorname{EI}} < 10^{-12}$, punctuated by sharp narrow ridges and localized zero craters around each evaluated white circle. Candidate pre-screening places all five L-BFGS initial starts (white upward triangles) directly onto elevated warm ridges, enabling bounded L-BFGS to climb to the global acquisition peak (yellow diamond).
-# - **Figure 9.2a (`ch09_outer_loop_impact`, left):** Across **6 seeds** on 2-D Branin, 40 random candidates miss narrow late-iteration EI peaks and plateau early, 400 random candidates track closer in two dimensions (roughly $20 \times 20$ effective spacing), and `400 candidates + 5 L-BFGS` polishes the minimum to the finest accuracy.
-# - **Figure 9.2b (`ch09_outer_loop_impact`, right):** Across **6 seeds** on 6-D Hartmann-6, 400 random candidates alone become geometrically sparse (only $400^{1/6} \approx 2.7$ samples per coordinate) and lag substantially behind `400 candidates + 5 L-BFGS`, proving that gradient refinement is essential once $d \ge 4$.
+# - **Figure 9.1b (`ch09_ei_surface_and_starts`, right):** Filled contour map of $\log_{10}(\widetilde{\operatorname{EI}}(\mathbf{u}) + 10^{-12})$. Dark plum zones sitting at ${-12.0}$ mark zero-gradient plateaus where $\widetilde{\operatorname{EI}} < 10^{-12}$, punctuated by sharp narrow ridges and localized zero craters around each evaluated white circle. Candidate pre-screening places all five L-BFGS initial starts (white upward triangles) directly onto elevated warm ridges, enabling bounded L-BFGS to climb to the global acquisition peak (yellow diamond).
+# - **Figure 9.2a (`ch09_outer_loop_impact`, left):** Across **6 seeds** on 2-D Branin, 40 random candidates miss narrow late-iteration EI peaks and plateau near $0.125$, whereas in two dimensions 400 random candidates (roughly $20 \times 20$ effective spacing) already sample the unit square densely enough to reach the same $\approx 0.02$ terminal regret regime as `400 candidates + 5 L-BFGS` (which leads during intermediate evaluations $15$ to $21$ steps).
+# - **Figure 9.2b (`ch09_outer_loop_impact`, right):** Across **6 seeds** on 6-D Hartmann-6, 400 random candidates alone become geometrically sparse (only $400^{1/6} \approx 2.7$ samples per coordinate, plateauing at median regret $0.574$ units) and lag substantially behind `400 candidates + 5 L-BFGS` (which reaches median regret $0.360$ units), proving that gradient refinement is essential once $d \ge 4$.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
 #
 # ### Key Takeaways
 # 1. **EI surfaces combine multi-peak ridges with zero-gradient deserts:** Evaluated points force $\operatorname{EI}(\mathbf{u}_i) = 0$ inside good basins, while Mills'-ratio tail decay forces $\operatorname{EI}(\mathbf{u})$ and $\nabla_{\mathbf{u}}\operatorname{EI}(\mathbf{u})$ below double-precision machine epsilon wherever $z(\mathbf{u}) \le -8.5$.
-# 2. **Candidate pre-screening + top-$k$ bounded L-BFGS solves both obstacles:** A vectorized batch of $N_{\text{cand}} \sim 500\text{--}2000$ candidates cheaply locates positive-gradient hills, and $k \approx 5$ bounded L-BFGS runs climb those hills to continuous precision independent of grid curse of dimensionality.
+# 2. **Candidate pre-screening + top $k$ bounded L-BFGS solves both obstacles:** A vectorized batch of $N_{\text{cand}}$ around 500–2000 candidates cheaply locates positive-gradient hills, and $k \approx 5$ bounded L-BFGS runs climb those hills to continuous precision independent of grid curse of dimensionality.
 # 3. **Analytic spatial kernel Jacobians eliminate finite-difference inner loops:** While `acq.ei_grad` computes exact derivatives with respect to $(\mu, \sigma)$, pairing it with analytic $\nabla_{\mathbf{u}}\mu$ and $\nabla_{\mathbf{u}}\sigma$ avoids $2 d$ extra GP predictions per L-BFGS line-search evaluation.
 #
 # ### Self-Check Questions
 #
 # > **Question 1:** Why is $\operatorname{LCB}(\mathbf{u}; \kappa) = \mu(\mathbf{u}) - \kappa \sigma(\mathbf{u})$ much less vulnerable to zero-gradient plateau stagnation than Expected Improvement?  
-# > **Answer:** Differentiating LCB gives $\nabla_{\mathbf{u}} \operatorname{LCB}(\mathbf{u}) = \nabla_{\mathbf{u}}\mu(\mathbf{u}) - \kappa \nabla_{\mathbf{u}}\sigma(\mathbf{u})$, whose weights $1$ and $-\kappa$ never underflow to zero regardless of how high $\mu(\mathbf{u})$ lies above the incumbent. Even far from the optimum, LCB retains smooth non-zero slopes pointing toward lower mean or higher uncertainty, though it remains multimodal around evaluated points and still benefits from multi-start initialization.
+# > **Answer:** Differentiating LCB gives $\nabla_{\mathbf{u}} \operatorname{LCB}(\mathbf{u}) = \nabla_{\mathbf{u}}\mu(\mathbf{u}) - \kappa \nabla_{\mathbf{u}}\sigma(\mathbf{u})$, whose weights $1$ and ${-\kappa}$ never underflow to zero regardless of how high $\mu(\mathbf{u})$ lies above the incumbent. Even far from the optimum, LCB retains smooth non-zero slopes pointing toward lower mean or higher uncertainty, though it remains multimodal around evaluated points and still benefits from multi-start initialization.
 #
 # > **Question 2:** In $d = 6$ dimensions, `model.predict_grad(u)` uses central finite differences along each coordinate (`2 d = 12` single-point GP evaluations per gradient call), whereas analytic spatial kernel differentiation differentiates $k(\mathbf{u}_i, \mathbf{u})$ directly. How does the per-iteration cost ratio scale with $d$?  
 # > **Answer:** Central finite differences require $2 d + 1$ forward GP predictions per L-BFGS function-gradient evaluation, scaling linearly with $d$ in separate Python/BLAS calls, whereas analytic spatial differentiation forms the $n \times d$ Jacobian $\mathbf{J}(\mathbf{u})$ in one vectorized array operation alongside $\mathbf{k}(\mathbf{u})$, achieving a multi-fold wall-clock speedup as $d$ grows.
@@ -460,6 +460,6 @@ show_figure(fig2, "ch09_outer_loop_impact")
 #
 # Complete worked solutions with quantitative verification and publication figures are available in [Worked Solutions](../solutions/09_solutions.ipynb).
 #
-# 1. **Analytic Matérn-5/2 `ei_grad` Chain Rule Versus Finite Differences in 6-D:** Derive and implement exact analytic spatial gradients $\nabla_{\mathbf{u}}\mu(\mathbf{u})$ and $\nabla_{\mathbf{u}}\sigma(\mathbf{u})$ for the ARD Matérn-5/2 kernel (`kn.Matern(..., nu=2.5)`), combine them with `acq.ei_grad`, and verify agreement within $10^{-6}$ against central finite differences across 50 interior test points on a 25-point 6-D Hartmann-6 GP posterior. Compare the wall-clock runtime and converged maximum EI of 5-start bounded L-BFGS using (a) your exact analytic Matérn-5/2 spatial gradient + `acq.ei_grad`, (b) `model.predict_grad` + `acq.ei_grad`, and (c) `bo.maximize_acquisition` (finite-difference gradient of EI).
-# 2. **Multimodality and Plateau Census — EI Versus LCB:** Fit a 2-D Branin GP posterior on 12 Latin-hypercube observations and launch bounded L-BFGS from 80 uniform random starting points in $[0, 1]^2$ (without candidate pre-screening) on both $-\widetilde{\operatorname{EI}}(\mathbf{u})$ and $\operatorname{LCB}(\mathbf{u}; \kappa = 2.0)$. Quantify the fraction of starts trapped on zero-gradient EI plateaus where $\widetilde{\operatorname{EI}} < 10^{-8}$, count the number of distinct converged local optima (clustering endpoints within Euclidean radius $0.03$ units), and explain the contrast between EI and LCB.
-# 3. **Candidate Pool Size and L-BFGS Refinement on 6-D Hartmann-6:** Across **6 matched random seeds** on 6-D Hartmann-6 (using `n_init = 10, n_iter = 20` for $30$ evaluations), compare pure random candidate maximisation with $N_{\text{cand}} \in \{50, 500, 5000\}$ (no L-BFGS) against two-stage pre-screened L-BFGS (`n_starts = 5`, using Exercise 1's exact analytic Matérn-5/2 `ei_grad`) with $N_{\text{cand}} \in \{100, 500, 2000\}$. Report both mean wall-clock runtime per seed and exact median simple regret, and visualize the convergence trajectories and runtime–accuracy frontier in Figure `sol09_inner_optimiser`.
+# 1. **Analytic Matérn $5/2$ `ei_grad` Chain Rule Versus Finite Differences in 6-D:** Derive and implement exact analytic spatial gradients $\nabla_{\mathbf{u}}\mu(\mathbf{u})$ and $\nabla_{\mathbf{u}}\sigma(\mathbf{u})$ for the ARD Matérn $5/2$ kernel (`kn.Matern(..., nu=2.5)`), combine them with `acq.ei_grad`, and verify agreement within $10^{-6}$ against central finite differences across 50 interior test points on a 25-point 6-D Hartmann-6 GP posterior. Compare the wall-clock runtime and converged maximum EI of 5-start bounded L-BFGS using (a) your exact analytic Matérn $5/2$ spatial gradient + `acq.ei_grad`, (b) `model.predict_grad` + `acq.ei_grad`, and (c) `bo.maximize_acquisition` (finite-difference gradient of EI).
+# 2. **Multimodality and Plateau Census — EI Versus LCB:** Fit a 2-D Branin GP posterior on 12 Latin-hypercube observations and launch bounded L-BFGS from 80 uniform random starting points in $[0, 1]^2$ (without candidate pre-screening) on both ${-\widetilde{\operatorname{EI}}(\mathbf{u})}$ and $\operatorname{LCB}(\mathbf{u}; \kappa = 2.0)$. Quantify the fraction of starts trapped on zero-gradient EI plateaus where $\widetilde{\operatorname{EI}} < 10^{-8}$, count the number of distinct converged local optima (clustering endpoints within Euclidean radius $0.03$ units), and explain the contrast between EI and LCB.
+# 3. **Candidate Pool Size and L-BFGS Refinement on 6-D Hartmann-6:** Across **6 matched random seeds** on 6-D Hartmann-6 (using `n_init = 10, n_iter = 20` for $30$ evaluations), compare pure random candidate maximization with $N_{\text{cand}} \in \{50, 500, 5000\}$ (no L-BFGS) against two-stage pre-screened L-BFGS (`n_starts = 5`, using Exercise 1's exact analytic Matérn $5/2$ `ei_grad`) with $N_{\text{cand}} \in \{100, 500, 2000\}$. Report both mean wall-clock runtime per seed and exact median simple regret, and visualize the convergence trajectories and runtime–accuracy frontier in Figure `sol09_inner_optimiser`.

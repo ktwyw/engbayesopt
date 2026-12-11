@@ -39,7 +39,7 @@ Throughout the 20 chapters, worked solutions, and source modules, all optimizati
 | $z(\mathbf{x})$ | $(f_{\min} - \xi - \mu(\mathbf{x})) / \sigma(\mathbf{x})$ | Standardized improvement score with optional exploration offset $\xi \ge 0$ |
 | $\operatorname{EI}(\mathbf{x})$ | $(f_{\min} - \xi - \mu(\mathbf{x}))\Phi(z) + \sigma(\mathbf{x})\phi(z)$ | Analytical Expected Improvement |
 | $\operatorname{PI}(\mathbf{x})$ | $\Phi(z(\mathbf{x}))$ | Probability of Improvement |
-| $\beta_t, \kappa_t$ | $\beta_t = 2\ln(\lvert\mathcal{D}\rvert t^2 \pi^2 / (6\delta))$, $\kappa_t = \sqrt{\beta_t}$ | Srinivas et al. (2010) variance factor (`ucb_beta`) and $\sigma$-multiplier (`ucb_kappa`) |
+| $\beta_t, \kappa_t$ | $\beta_t = 2\ln(\lvert\mathcal{D}\rvert t^2 \pi^2 / (6\delta))$, $\kappa_t = \sqrt{\beta_t}$ | Srinivas et al. (2010) variance factor (`ucb_beta`) and $\sigma$ multiplier (`ucb_kappa`) |
 | $\operatorname{LCB}(\mathbf{x})$ | $\mu(\mathbf{x}) - \kappa_t \sigma(\mathbf{x})$ | Lower Confidence Bound; `maximize_acquisition` maximizes $-\operatorname{LCB}$ |
 | $r_t$ | $\min_{1 \le s \le t} f(\mathbf{x}_s) - f^{\ast}$ | Noise-free simple regret after $t$ evaluations |
 | $R_T$ | $\sum_{t=1}^T (f(\mathbf{x}_t) - f^{\ast})$ | Cumulative regret over horizon $T$ |

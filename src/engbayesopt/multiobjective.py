@@ -150,27 +150,48 @@ def chebyshev_scalarization(Y, weights, rho: float = 0.05) -> np.ndarray:
 
 
 def random_weights(k: int, rng) -> np.ndarray:
-    w = rng.random(k)
+    """Uniform draw on the (k - 1)-simplex via Dirichlet(1, ..., 1) exponential normalisation."""
+    if k < 1:
+        raise ValueError("k must be >= 1")
+    w = rng.exponential(1.0, k)
     return w / w.sum()
 
 
 def parego(
-    f_multi, bounds, n_obj: int, n_init: int = 6, n_iter: int = 30, rng=None, kernel=None, X0=None, Y0=None
+    f_multi,
+    bounds,
+    n_obj: int,
+    n_init: int = 6,
+    n_iter: int = 30,
+    rng=None,
+    kernel=None,
+    X0=None,
+    Y0=None,
+    ref=None,
 ) -> dict:
-    """ParEGO: each iteration draws a random weight vector, scalarises the (normalised) objectives, fits a GP
-    to the scalar and maximises EI. Supports warm-starting from logged `(X0, Y0)` observations."""
+    """ParEGO: each iteration draws a uniform simplex weight vector, scalarises the (normalised) objectives,
+    fits a GP to the scalar and maximises EI. Supports warm-starting from `(X0, Y0)` and optional fixed `ref`."""
+    if n_obj < 1 or n_iter < 0:
+        raise ValueError("Require n_obj >= 1 and n_iter >= 0")
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
     if X0 is None:
         U = bo.initial_design(n_init, d, rng)
-        Y = np.array([f_multi(bm.from_unit(u, bounds)) for u in U], float)
+        Y = np.atleast_2d(np.array([f_multi(bm.from_unit(u, bounds)) for u in U], float))
     else:
         U = bm.to_unit(np.atleast_2d(np.asarray(X0, float)), bounds)
         Y = np.atleast_2d(np.asarray(Y0, float))
         if len(U) == 0 or len(U) != len(Y):
             raise ValueError("X0 and Y0 must be non-empty with matching row counts")
+    if Y.shape[1] != n_obj:
+        raise ValueError(f"Objective matrix Y has {Y.shape[1]} columns, expected n_obj={n_obj}")
     hv_hist = []
-    ref = Y.max(axis=0) + 0.1 * np.maximum(np.abs(Y.max(axis=0)), 1.0) + 1e-9
+    if ref is None:
+        ref = Y.max(axis=0) + 0.1 * np.maximum(np.abs(Y.max(axis=0)), 1.0) + 1e-9
+    else:
+        ref = np.asarray(ref, float)
+        if ref.shape != (n_obj,):
+            raise ValueError(f"ref must have shape ({n_obj},), got {ref.shape}")
     for _it in range(n_iter):
         lo, hi = Y.min(axis=0), Y.max(axis=0)
         Yn = (Y - lo) / np.where(hi - lo > 0, hi - lo, 1.0)
@@ -202,19 +223,29 @@ def ehvi_loop(
     n_cand: int = 300,
     X0=None,
     Y0=None,
+    ref=None,
 ) -> dict:
     """One GP per objective and Monte Carlo EHVI over random candidates."""
+    if n_obj < 2 or n_iter < 0:
+        raise ValueError("Require n_obj >= 2 and n_iter >= 0")
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
     if X0 is None:
         U = bo.initial_design(n_init, d, rng)
-        Y = np.array([f_multi(bm.from_unit(u, bounds)) for u in U], float)
+        Y = np.atleast_2d(np.array([f_multi(bm.from_unit(u, bounds)) for u in U], float))
     else:
         U = bm.to_unit(np.atleast_2d(np.asarray(X0, float)), bounds)
         Y = np.atleast_2d(np.asarray(Y0, float))
         if len(U) == 0 or len(U) != len(Y):
             raise ValueError("X0 and Y0 must be non-empty with matching row counts")
-    ref = Y.max(axis=0) + 0.1 * np.maximum(np.abs(Y.max(axis=0)), 1.0) + 1e-9
+    if Y.shape[1] != n_obj:
+        raise ValueError(f"Objective matrix Y has {Y.shape[1]} columns, expected n_obj={n_obj}")
+    if ref is None:
+        ref = Y.max(axis=0) + 0.1 * np.maximum(np.abs(Y.max(axis=0)), 1.0) + 1e-9
+    else:
+        ref = np.asarray(ref, float)
+        if ref.shape != (n_obj,):
+            raise ValueError(f"ref must have shape ({n_obj},), got {ref.shape}")
     hv_hist = []
     for _it in range(n_iter):
         models, scales = [], []

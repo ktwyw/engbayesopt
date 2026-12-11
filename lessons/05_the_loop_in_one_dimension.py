@@ -1,7 +1,7 @@
 # %% [markdown]
-# # 05 · The Bayesian Optimisation Loop in One Dimension
+# # 05 · The Bayesian Optimization Loop in One Dimension
 #
-# **Companion Course:** Engineering Bayesian Optimisation (`engbayesopt` v1.0.0)  
+# **Companion Course:** Engineering Bayesian Optimization (`engbayesopt` v1.1.0)  
 # **Prerequisites:** Chapters 01–04 (Gaussian-process posteriors, Matérn kernels, marginal likelihood, and Expected Improvement)  
 # **Estimated Study Time:** 60 minutes
 #
@@ -11,12 +11,12 @@
 #
 # In laboratory and pilot-plant experimentation—such as tuning residence time or feed temperature in a catalytic reactor—each experimental trial consumes reagents, technician hours, and analytical instrument capacity. Chapters 01–04 developed the three individual components of surrogate-based experiment design: a Gaussian-process (GP) posterior over latent response surfaces, marginal-likelihood estimation of kernel hyperparameters, and acquisition functions that score candidate experiments. This chapter closes the sequential feedback loop in one dimension where every surrogate update and acquisition peak can be inspected directly, and then demonstrates how the exact same loop warm-starts from historical logged batch-reactor runs.
 #
-# A reliable sequential optimisation loop requires more than concatenating `GP.fit` and `expected_improvement`. Physical variables arrive in heterogeneous engineering units—temperatures in degrees Celsius, residence times in minutes, catalyst loadings in weight percent, and space-time yields in $\text{kg}\cdot\text{m}^{-3}\cdot\text{h}^{-1}$. If a computational implementation changes its recommended physical experiment merely because the engineer switches yield units from mass fraction to milligrams per hour, the algorithm violates dimensional invariance. We therefore formulate unit-cube input normalization and target standardization first, prove why fixed hyperparameter search boxes break scale invariance without standardization, and verify these invariants numerically before invoking the library loop.
+# A reliable sequential optimization loop requires more than concatenating `GP.fit` and `expected_improvement`. Physical variables arrive in heterogeneous engineering units—temperatures in degrees Celsius, residence times in minutes, catalyst loadings in weight percent (`wt%`), and space-time yields in $\text{kg}\cdot\text{m}^{-3}\cdot\text{h}^{-1}$. If a computational implementation changes its recommended physical experiment merely because the engineer switches yield units from mass fraction to milligrams per hour, the algorithm violates dimensional invariance. We therefore formulate unit-cube input normalization and target standardization first, prove why fixed hyperparameter search boxes break scale invariance without standardization, and verify these invariants numerically before invoking the library loop.
 #
 # ### Learning Objectives
 # By the end of this chapter, you will be able to:
 # - **Conceptual & Mathematical:** Formulate affine unit-cube input normalization $u_j \in [0, 1]$ and empirical target standardization $\tilde{y}_i$, prove how dimensional predictions and Expected Improvement transform under affine rescaling, and explain why fixed log-hyperparameter boxes $[-6, 6]$ break scale invariance when raw targets are unstandardized.
-# - **Algorithmic:** Assemble a transparent sequential Bayesian optimisation loop in NumPy and `engbayesopt` primitives, distinguish benchmark simple regret from observable maximum-EI stopping rules, and warm-start sequential campaigns from logged CSV datasets.
+# - **Algorithmic:** Assemble a transparent sequential Bayesian optimization loop in NumPy and `engbayesopt` primitives, distinguish benchmark simple regret from observable maximum-EI stopping rules, and warm-start sequential campaigns from logged CSV datasets.
 # - **Verification:** Verify exact invariance of standardized next-point selection under a $10^4$ objective rescaling, audit six sequential iterations on Forrester's 1-D benchmark, and confirm posterior-mean yield improvement on the 4-D batch reactor dataset `reactor_initial.csv`.
 
 # %%
@@ -35,13 +35,13 @@ from engbayesopt import (
 #
 # ### Dimensional Invariance, Unit-Cube Normalization, and Target Standardization
 #
-# Consider minimising a physical objective $f : \mathcal{X} \to \mathbb{R}$ over an axis-aligned hyperrectangle $\mathcal{X} = [a_1, b_1] \times \cdots \times [a_d, b_d] \subset \mathbb{R}^d$ with $a_j < b_j$. Because each coordinate $x_j$ carries distinct physical dimensions, directly applying an isotropic lengthscale prior across raw coordinates couples geometry to arbitrary unit choices. We map $\mathcal{X}$ bijectively onto the dimensionless unit hypercube $[0, 1]^d$ via the affine coordinate transformation
+# Consider minimizing a physical objective $f : \mathcal{X} \to \mathbb{R}$ over an axis-aligned hyperrectangle $\mathcal{X} = [a_1, b_1] \times \cdots \times [a_d, b_d] \subset \mathbb{R}^d$ with $a_j < b_j$. Because each coordinate $x_j$ carries distinct physical dimensions, directly applying an isotropic lengthscale prior across raw coordinates couples geometry to arbitrary unit choices. We map $\mathcal{X}$ bijectively onto the dimensionless unit hypercube $[0, 1]^d$ via the affine coordinate transformation
 #
 # $$
 # u_j = \frac{x_j - a_j}{b_j - a_j} \in [0, 1], \qquad x_j = a_j + u_j (b_j - a_j), \qquad j = 1, \dots, d.
 # $$
 #
-# In normalized coordinates, every design variable spans unit range, so an initial Matérn-5/2 lengthscale $\ell_j = 0.3$ always represents $30\%$ of the allowable operating window regardless of whether $x_j$ measures catalyst loading in $[0.5, 2.5]\ \text{wt}\%$ or impeller speed in $[100, 400]\ \text{rpm}$.
+# In normalized coordinates, every design variable spans unit range, so an initial Matérn $5/2$ lengthscale $\ell_j = 0.3$ always represents $30\%$ of the allowable operating window regardless of whether $x_j$ measures catalyst loading in $[0.5, 2.5]\ \text{wt}\%$ or impeller speed in $[100, 400]\ \text{rpm}$.
 #
 # Similarly, after collecting $n$ observations $\mathbf{y} = (y_1, \dots, y_n)^{\top}$, we compute the empirical mean and standard deviation
 #
@@ -63,13 +63,13 @@ from engbayesopt import (
 #
 # ### Why Fixed Hyperparameter Bounds Fail Without Target Standardization
 #
-# In numerical GP implementations—including `gp.GP.optimize_hyperparameters`—log kernel parameters $(\ln \ell_1, \dots, \ln \ell_d, \ln \sigma_f^2)$ are optimised via bounded multi-start L-BFGS inside the fixed box $[-6, 6]^{d+1}$ so that Cholesky factorisations remain well-conditioned. Consequently, the fitted kernel signal variance is restricted to
+# Standard numerical GP implementations optimize log kernel parameters $(\ln \ell_1, \dots, \ln \ell_d, \ln \sigma_f^2)$ via bounded multi-start L-BFGS inside a fixed unit-scale box $[-6, 6]^{d+1}$ so that Cholesky factorizations remain well-conditioned (note that `gp.GP.optimize_hyperparameters` uses $[-6, 6]$ on unit-scale data and defensively widens variance bounds when `bounds=None`, whereas passing explicit fixed bounds `bounds=[(-6, 6), ...]` enforces the classical fixed box). Under a fixed $[-6, 6]$ box, the fitted kernel signal variance is restricted to
 #
 # $$
 # \sigma_f^2 \in [e^{-6}, e^{6}] \approx [2.479 \times 10^{-3}, 403.429].
 # $$
 #
-# If an engineer rescales physical outputs by $y \mapsto c y + y_0$ with $c = 10^4$, an unstandardized GP requires signal variance $c^2 \sigma_f^2 \sim 10^8$ to explain the data amplitude. Because $10^8 \gg e^6 \approx 403.4$, the log-variance hits the upper box constraint $\ln \sigma_f^2 = 6$, forcing the marginal-likelihood optimiser to distort the lengthscales $\ell_j$ and noise variance $\sigma_\varepsilon^2$ to absorb the unexplained residual norm. By contrast, under target standardization $\tilde{y}_i$ is invariant under every positive affine shift $y \mapsto c y + y_0$ with $c > 0$: its empirical variance is identically unity, well inside $[e^{-6}, e^6]$, and the dimensional Expected Improvement scales homogeneously:
+# If an engineer rescales physical outputs by $y \mapsto c y + y_0$ with $c = 10^4$, an unstandardized GP requires signal variance $c^2 \sigma_f^2 \sim 10^8$ to explain the data amplitude. Because $10^8 \gg e^6 \approx 403.4$, the log-variance hits the upper box constraint $\ln \sigma_f^2 = 6$, forcing the marginal-likelihood optimizer to distort the lengthscales $\ell_j$ and noise variance $\sigma_\varepsilon^2$ to absorb the unexplained residual norm. By contrast, under target standardization $\tilde{y}_i$ is invariant under every positive affine shift $y \mapsto c y + y_0$ with $c > 0$: its empirical variance is identically unity, well inside $[e^{-6}, e^6]$, and the dimensional Expected Improvement scales homogeneously:
 #
 # $$
 # \operatorname{EI}_n(\mathbf{x}) = \sigma_y \Bigl[ (\tilde{f}_{\min} - \tilde{\mu}_n(\mathbf{u})) \Phi(\tilde{z}) + \tilde{\sigma}_n(\mathbf{u}) \phi(\tilde{z}) \Bigr] = \sigma_y \widetilde{\operatorname{EI}}_n(\mathbf{u}), \qquad \tilde{z} = \frac{\tilde{f}_{\min} - \tilde{\mu}_n(\mathbf{u})}{\tilde{\sigma}_n(\mathbf{u})}.
@@ -188,8 +188,9 @@ assert u_diff < 1e-12
 assert abs(ei_ratio - scale_c) / scale_c < 1e-12
 
 # 3. Demonstrate failure of unstandardized GP fitting under fixed [-6, 6] log-parameter bounds
+fixed_box = [(-6.0, 6.0), (-6.0, 6.0), (math.log(1e-10), 2.0)]
 raw_model = gp.GP(kn.Matern(np.array([0.3]), variance=1.0, nu=2.5), noise=1e-4, mean="constant", fit_noise=True)
-raw_model.fit(to_unit_np(X_phys, bounds_phys), y_phys, n_starts=4, rng=R(4))
+raw_model.fit(to_unit_np(X_phys, bounds_phys), y_phys, n_starts=4, rng=R(4), bounds=fixed_box)
 raw_pred = raw_model.predict(u_grid)
 raw_ei = acq.expected_improvement(raw_pred["mean"], raw_pred["std"], best=float(np.min(y_phys)))
 u_next_raw = u_grid[int(np.argmax(raw_ei))]
@@ -303,13 +304,20 @@ for ax, it, lab in zip(axes.ravel(), shown_iters, labels):
     ax.plot(x1d, ei_base + ei_scale * snap["ei"], color=COLORS["crimson"], lw=1.2, label="Scaled EI profile")
     ax.axvline(snap["x_next"], color=COLORS["crimson"], ls=":", lw=1.2)
     ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(-11.5, 22.5)
+    ax.set_ylim(-11.5, 25.5)
     ax.set_xlabel("Normalized input $x$")
     ax.set_ylabel("Objective $f(x)$ and scaled EI")
     ax.set_title(f"Iter {it}: next $x = {snap['x_next']:.3f}$, max EI $= {snap['max_ei']:.3f}$", fontsize=9)
-    panel_label(ax, lab, x=0.88, y=0.95)
+    panel_label(ax, lab, x=0.90, y=0.94)
 
-axes[0, 0].legend(loc="upper left", fontsize=7.2, ncol=2)
+axes[0, 0].legend(
+    loc="upper left",
+    fontsize=6.7,
+    ncol=2,
+    handlelength=1.4,
+    handletextpad=0.4,
+    columnspacing=0.8,
+)
 show_figure(fig, "ch05_forrester_loop")
 
 # %% [markdown]
@@ -317,7 +325,7 @@ show_figure(fig, "ch05_forrester_loop")
 #
 # Next we execute `bo.optimize` with `stop_tol=1e-3` on Forrester to examine the paired trajectories of simple regret $r_t$ and maximum Expected Improvement $\alpha_t^{\max}$, and then inspect the bundled batch-reactor dataset `reactor_initial.csv` via `datasets.path("reactor_initial.csv")`.
 #
-# The reactor experiment logs 12 historical Latin-hypercube runs across four dimensional operating variables: temperature $T \in [140, 200]\ ^{\circ}\text{C}$, reaction time $t \in [30, 90]\ \text{min}$, catalyst loading $c \in [0.5, 2.5]\ \text{wt}\%$, and stirring rate $s \in [100, 400]\ \text{rpm}$, returning measured percentage yield with Gaussian measurement error of standard deviation $\sigma_\varepsilon = 1.5\%$. Because `engbayesopt` minimises objectives by convention, we pass $y_0 = -\text{yield}$ to `bo.optimize(..., X0=X0, y0=y0, noisy=True)` and extract the denoised terminal operating point via `bo.recommend`.
+# The reactor experiment logs 12 historical Latin-hypercube runs across four dimensional operating variables: temperature $T \in [140, 200]\ ^{\circ}\text{C}$, reaction time $t \in [30, 90]\ \text{min}$, catalyst loading $c \in [0.5, 2.5]\ \text{wt}\%$, and stirring rate $s \in [100, 400]\ \text{rpm}$, returning measured percentage yield with Gaussian measurement error of standard deviation $\sigma_\varepsilon = 1.5\%$. Because `engbayesopt` minimizes objectives by convention, we pass $y_0 = -\text{yield}$ to `bo.optimize(..., X0=X0, y0=y0, noisy=True)` and extract the denoised terminal operating point via `bo.recommend`.
 
 # %%
 # 1. Forrester convergence and stop_tol verification
@@ -345,7 +353,7 @@ table(
 feature_cols = ["temperature", "time", "catalyst", "stirring"]
 X0_rc = df_reactor[feature_cols].to_numpy(dtype=float)
 yield0_rc = df_reactor["yield"].to_numpy(dtype=float)
-y0_rc = -yield0_rc  # negate percentage yield for minimisation
+y0_rc = -yield0_rc  # negate percentage yield for minimization
 
 
 def noisy_neg_reactor(x):
@@ -464,13 +472,13 @@ show_figure(fig, "ch05_convergence_and_reactor")
 # ## 5. Summary and Self-Check Questions
 #
 # ### Key Takeaways
-# 1. **Unit-cube normalization and target standardization guarantee affine scale invariance:** Mapping inputs to $[0, 1]^d$ and standardizing targets to zero mean and unit variance keeps log-hyperparameters well inside fixed numerical optimisation bounds $[-6, 6]$, ensuring that physical unit conversions never alter sequential experimental choices.
+# 1. **Unit-cube normalization and target standardization guarantee affine scale invariance:** Mapping inputs to $[0, 1]^d$ and standardizing targets to zero mean and unit variance keeps log-hyperparameters well inside fixed numerical optimization bounds $[-6, 6]$, ensuring that physical unit conversions never alter sequential experimental choices.
 # 2. **Simple regret evaluates benchmarks; maximum EI guides real stopping:** Simple regret $r_n$ requires knowing $f^{\ast}$ beforehand, whereas dimensional $\alpha_n^{\max} = \sigma_y \max_{\mathbf{u}} \widetilde{\operatorname{EI}}_n(\mathbf{u})$ measures remaining model-predicted gain in physical units.
-# 3. **Historical logs warm-start sequential optimisation naturally:** Passing historical experimental tables `(X0, y0)` directly into `bo.optimize` avoids discarding prior plant runs, while `bo.recommend` extracts the denoised posterior-mean optimum rather than the most extreme noisy observation.
+# 3. **Historical logs warm-start sequential optimization naturally:** Passing historical experimental tables `(X0, y0)` directly into `bo.optimize` avoids discarding prior plant runs, while `bo.recommend` extracts the denoised posterior-mean optimum rather than the most extreme noisy observation.
 #
 # ### Self-Check Questions
 #
-# > **Question 1:** Suppose a kineticist converts reaction yield from percentage spanning $0\text{--}100\%$ to fractional conversion spanning $0\text{--}1$ and temperature from $^{\circ}\text{C}$ to Kelvin before calling `bo.optimize(..., stop_tol=tau)`. How must `tau` change so the loop stops at the exact same iteration?  
+# > **Question 1:** Suppose a kineticist converts reaction yield from percentage spanning 0–100% to fractional conversion spanning 0–1 and temperature from $^{\circ}\text{C}$ to Kelvin before calling `bo.optimize(..., stop_tol=tau)`. How must `tau` change so the loop stops at the exact same iteration?  
 # > **Answer:** Because unit-cube normalization absorbs the affine Celsius-to-Kelvin shift and target standardization absorbs the $100\times$ yield scaling in the GP fit, the standardized trajectory $\{\mathbf{u}_i\}$ is identical, while dimensional $\alpha_n^{\max} = \sigma_y \widetilde{\operatorname{EI}}_n^{\max}$ scales by $1/100$. Dividing `tau` by $100$ preserves the exact stopping iteration.
 #
 # > **Question 2:** Why can stopping immediately on the first iteration where $\alpha_n^{\max} < \tau_{\text{stop}}$ occasionally terminate too early on multimodal objectives?  
@@ -481,6 +489,6 @@ show_figure(fig, "ch05_convergence_and_reactor")
 #
 # Complete worked solutions with quantitative verification and publication figures are available in [Worked Solutions](../solutions/05_solutions.ipynb).
 #
-# 1. **Affine Scale Invariance Across Six Sequential Steps:** Map Forrester's domain $[0, 1]$ onto $T \in [140, 200]\ ^{\circ}\text{C}$ via $T = 140 + 60 u$ and rescale its output via $y_{\text{phys}} = 5000 f(u) + 250$. Run six sequential GP + EI steps from four initial points both on the canonical problem and on the rescaled physical problem using standardized targets (`bo.fit_model`), asserting that every chosen normalized coordinate $u_{\text{next}}$ agrees within $10^{-10}$ and every dimensional $\alpha_t^{\max}$ scales by $5000$. Compare the final simple regret against an unstandardized GP loop subject to default $[-6, 6]$ log-hyperparameter bounds.
+# 1. **Affine Scale Invariance Across Six Sequential Steps:** Map Forrester's domain $[0, 1]$ onto $T \in [140, 200]\ ^{\circ}\text{C}$ via $T = 140 + 60 u$ and rescale its output via $y_{\text{phys}} = 5000 f(u) + 250$. Run six sequential GP + EI steps from four initial points both on the canonical problem and on the rescaled physical problem using standardized targets (`bo.fit_model`), asserting that every chosen normalized coordinate $u_{\text{next}}$ agrees within $10^{-10}$ and every dimensional $\alpha_t^{\max}$ scales by $5000$. Compare the final simple regret against an unstandardized GP loop subject to fixed $[-6, 6]$ log-hyperparameter bounds (`bounds=[(-6.0, 6.0), (-6.0, 6.0)]`).
 # 2. **Logged Reactor Warm-Start — Fitted Versus Fixed Near-Zero Noise:** Starting from the 12 historical runs in `datasets.path("reactor_initial.csv")`, run 10 sequential BO iterations on the noisy 4-D batch reactor under (a) learned observation noise (`fit_noise=True, noise=1e-4`) and (b) fixed near-zero noise (`fit_noise=False, noise=1e-6`) across 6 random seeds. Compare the recovered noise variance $\sigma_y^2 \cdot \texttt{model.noise}$, the reported posterior uncertainty `rec["std"]`, and the median true noise-free yield `models.reactor(rec["x"])`.
 # 3. **Patience-Based EI Stopping Criterion:** Implement a sequential BO loop that terminates only when $\alpha_t^{\max} < \tau_{\text{stop}}$ holds for $p = 3$ consecutive iterations (`patience = 3`). Across 8 random seeds on Forrester with `n_init=3`, `max_iter=25`, and threshold $\tau_{\text{stop}} = 10^{-3}$, compare the number of sequential evaluations consumed and the median final simple regret between single-hit stopping with $p = 1$ (matching `bo.optimize(..., stop_tol=1e-3)`) and three-step patience with $p = 3$.

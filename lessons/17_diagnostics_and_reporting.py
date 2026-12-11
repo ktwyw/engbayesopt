@@ -1,5 +1,5 @@
 # %% [markdown]
-# # 17 — Diagnostics and Reporting
+# # 17 · Diagnostics and Reporting
 #
 # ## 1. Learning Objectives and Engineering Context
 #
@@ -31,11 +31,11 @@ from engbayesopt import (
 #
 # ### Fast Analytic Leave-One-Out Cross-Validation
 #
-# Refitting an $n$-point GP from scratch on all $n$ leave-one-out folds would cost $\mathcal{O}(n^4)$ operations. Holding the fitted kernel hyperparameters $\boldsymbol{\theta}$ and the plug-in prior mean $m_0$ fixed across folds, the partitioned inverse (Woodbury / Schur-complement identity; Rasmussen and Williams 2006, Section 5.4.2, Eq. 5.12) yields every held-out predictive distribution from a single Cholesky factorisation of $\mathbf{K}_y = \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_\varepsilon^2 \mathbf{I}_n$. With $\boldsymbol{\alpha} = \mathbf{K}_y^{-1}(\mathbf{y} - m_0 \mathbf{1})$, the predictive mean and noisy predictive variance for observation $y_i$ given $\mathbf{y}_{-i}$ are
+# Refitting a GP of $n$ points from scratch on all $n$ leave-one-out folds would cost $\mathcal{O}(n^4)$ operations. Holding the fitted kernel hyperparameters $\boldsymbol{\theta}$ and the plug-in prior mean $m_0$ fixed across folds, the partitioned inverse (Woodbury / Schur-complement identity; Rasmussen and Williams 2006, Section 5.4.2, Eq. 5.12) yields every held-out predictive distribution from a single Cholesky factorisation of $\mathbf{K}_y = \mathbf{K}(\mathbf{X}, \mathbf{X}) + \sigma_\varepsilon^2 \mathbf{I}_n$. With $\boldsymbol{\alpha} = \mathbf{K}_y^{-1}(\mathbf{y} - m_0 \mathbf{1})$, the predictive mean and noisy predictive variance for observation $y_i$ given $\mathbf{y}_{-i}$ are
 #
 # $$\mu_{-i} = y_i - \frac{\alpha_i}{\bigl[\mathbf{K}_y^{-1}\bigr]_{ii}}, \qquad \sigma_{-i}^2 = \frac{1}{\bigl[\mathbf{K}_y^{-1}\bigr]_{ii}}$$
 #
-# > **Important plug-in mean note (`mean='constant'`):** In `GP.loo()`, $m_0 = \frac{1}{n}\sum_{j=1}^n y_j$ is held fixed at its full-sample value rather than re-estimated as $m_{0,-i} = \frac{1}{n-1}\sum_{j \ne i} y_j$ on each fold. Consequently, `GP.loo()` matches $(n - 1)$-point GP refits **identically** when `mean` is fixed numerically at `m.m0`, and differs by at most $\mathcal{O}(1/n)$ from fold-re-estimated sample means.
+# > **Important plug-in mean note (`mean='constant'`):** In `GP.loo()`, $m_0 = \frac{1}{n}\sum_{j=1}^n y_j$ is held fixed at its full-sample value rather than re-estimated as $m_{0,-i} = \frac{1}{n-1}\sum_{j \ne i} y_j$ on each fold. Consequently, `GP.loo()` matches held-out GP refits of $n - 1$ points **identically** when `mean` is fixed numerically at `m.m0`, and differs by at most $\mathcal{O}(1/n)$ from fold-re-estimated sample means.
 #
 # From $(\mu_{-i}, \sigma_{-i})$, we form the standardised LOO residuals and total LOO log predictive density:
 #
@@ -72,7 +72,7 @@ from engbayesopt import (
 #
 # Before calling `GP.loo` or `dg.calibration`, we build both algorithms directly in NumPy on $n = 45$ noisy Hartmann-3 samples:
 #
-# 1. Compute $\mathbf{K}_y^{-1}$ from the Cholesky factor $\mathbf{L}$, form $\mu_{-i}$ and $\sigma_{-i}^2$ analytically, and compare against $45$ brute-force $(n - 1)$-point GP fits under both **fixed plug-in mean** (`mean=m.m0`) and **re-estimated fold mean** (`mean="constant"`).
+# 1. Compute $\mathbf{K}_y^{-1}$ from the Cholesky factor $\mathbf{L}$, form $\mu_{-i}$ and $\sigma_{-i}^2$ analytically, and compare against $45$ brute-force GP fits of $n - 1$ points under both **fixed plug-in mean** (`mean=m.m0`) and **re-estimated fold mean** (`mean="constant"`).
 # 2. Compute central coverage intervals from Wichura's inverse normal `sf.norm_ppf` and verify exact machine-precision agreement with `dg.calibration`.
 
 # %%
@@ -173,38 +173,38 @@ table(cal_summary_rows, ["surrogate specification", "cov@50%", "cov@90%", "z_sd"
 assert abs(cov_good["coverage"][0.9] - 0.90) < 0.08, "Well-specified noisy GP achieves honest ~90% coverage"
 assert cov_bad["z_sd"] > 3.0, "Oversmooth fixed-lengthscale RBF severely underestimates predictive error"
 
-fig, axes = figure(1, 2, width=10.2, height=3.7)
-axes[0].plot([0.0, 1.0], [0.0, 1.0], "--", color="#555555", lw=1.1, label="Ideal calibration $\\hat{C}(\\gamma) = \\gamma$")
+fig, axes = figure(1, 2, width=7.2, height=3.1)
+axes[0].plot([0.0, 1.0], [0.0, 1.0], "--", color="#555555", lw=1.1, label="Ideal $\\hat{C}(\\gamma) = \\gamma$")
 axes[0].plot(
     levels_dense,
     [cov_good["coverage"][lv] for lv in levels_dense],
     "o-",
-    ms=4,
+    ms=3.6,
     color=COLORS["cobalt"],
-    label="Matérn 5/2 ARD (with noise)",
+    label="Matérn 5/2 ARD (noisy)",
 )
 axes[0].plot(
     levels_dense,
     [cov_latent["coverage"][lv] for lv in levels_dense],
     "s--",
-    ms=3.8,
+    ms=3.4,
     color=COLORS["coral"],
-    label="Matérn 5/2 ARD (latent $\\sigma_N$)",
+    label="Matérn 5/2 ARD (latent)",
 )
 axes[0].plot(
     levels_dense,
     [cov_bad["coverage"][lv] for lv in levels_dense],
     "^-.",
-    ms=4,
+    ms=3.6,
     color=COLORS["crimson"],
-    label="Misspecified RBF ($\\ell = 1.0$)",
+    label="RBF ($\\ell = 1.0$)",
 )
 axes[0].set_xlim(0.0, 1.0)
-axes[0].set_ylim(0.0, 1.02)
-axes[0].set_xlabel("Nominal central interval level $\\gamma$ [-]")
-axes[0].set_ylabel("Empirical validation coverage $\\hat{C}(\\gamma)$ [-]")
-axes[0].legend(loc="upper left", fontsize=7.6)
-panel_label(axes[0], "(a)", x=0.90, y=0.36)
+axes[0].set_ylim(0.0, 1.03)
+axes[0].set_xlabel("Nominal interval level $\\gamma$ [-]")
+axes[0].set_ylabel("Empirical coverage $\\hat{C}(\\gamma)$ [-]")
+axes[0].legend(loc="upper left", fontsize=7.2)
+panel_label(axes[0], "(a)", x=0.88, y=0.36)
 
 y_loo_orig = mu_tr + sd_tr * loo_lib["mean"]
 sd_loo_orig = sd_tr * np.sqrt(loo_lib["var"])
@@ -215,19 +215,19 @@ axes[1].errorbar(
     y_loo_orig,
     yerr=1.96 * sd_loo_orig,
     fmt="o",
-    ms=4.2,
+    ms=3.8,
     color=COLORS["cobalt"],
     ecolor=COLORS["sky"],
-    elinewidth=1.1,
+    elinewidth=1.0,
     capsize=2,
     label="LOO $\\hat{y}_{-i} \\pm 1.96\\hat{\\sigma}_{-i}$",
 )
 axes[1].set_xlim(lims)
 axes[1].set_ylim(lims)
-axes[1].set_xlabel("Observed Hartmann-3 response $y_i$ [-]")
-axes[1].set_ylabel("Analytic LOO prediction $\\hat{y}_{-i}$ [-]")
-axes[1].legend(loc="upper left", fontsize=8.0)
-panel_label(axes[1], "(b)", x=0.90, y=0.14)
+axes[1].set_xlabel("Observed response $y_i$ [-]")
+axes[1].set_ylabel("Analytic LOO $\\hat{y}_{-i}$ [-]")
+axes[1].legend(loc="upper left", fontsize=7.4)
+panel_label(axes[1], "(b)", x=0.88, y=0.14)
 
 show_figure(fig, "ch17_calibration_and_loo")
 
@@ -281,7 +281,7 @@ hp_final = r_main["model"].hyperparameters()
 assert reg_sum["median"][-1] < 0.02, "Median 36-evaluation simple regret on Hartmann-3 is below 0.02"
 assert conv_iter is not None and conv_iter < 30, "Maximum EI decays below 1e-3 before budget exhaustion"
 
-fig, axes = figure(1, 2, width=10.2, height=3.7)
+fig, axes = figure(1, 2, width=7.2, height=3.1)
 ev_snap = [row[0] for row in drift_rows]
 for j_ax, (lbl, col_l, mk_l) in enumerate(
     zip(("$\\ell_1$ (axis 1)", "$\\ell_2$ (axis 2)", "$\\ell_3$ (axis 3)"), palette(3), ("o", "s", "^"))
@@ -289,19 +289,19 @@ for j_ax, (lbl, col_l, mk_l) in enumerate(
     axes[0].plot(ev_snap, [row[1 + j_ax] for row in drift_rows], marker=mk_l, color=col_l, lw=1.6, label=lbl)
 axes[0].set_yscale("log")
 axes[0].set_xlabel("Cumulative evaluations $n$ [-]")
-axes[0].set_ylabel("Fitted unit-cube lengthscale $\\ell_j$ [-]")
-axes[0].legend(loc="upper right", fontsize=8.0)
-panel_label(axes[0], "(a)", x=0.90, y=0.14)
+axes[0].set_ylabel("Unit-cube lengthscale $\\ell_j$ [-]")
+axes[0].legend(loc="upper right", fontsize=7.4)
+panel_label(axes[0], "(a)", x=0.88, y=0.14)
 
 ev_all = np.arange(1, 37)
-axes[1].semilogy(ev_all, np.maximum(reg_sum["median"], 1e-6), color=COLORS["cobalt"], lw=1.8, label="Median simple regret (5 seeds)")
+axes[1].semilogy(ev_all, np.maximum(reg_sum["median"], 1e-6), color=COLORS["cobalt"], lw=1.8, label="Median regret (5 seeds)")
 axes[1].fill_between(
     ev_all,
     np.maximum(reg_sum["q25"], 1e-6),
     np.maximum(reg_sum["q75"], 1e-6),
     color=COLORS["ice"],
     alpha=0.9,
-    label="Interquartile range $[q_{25}, q_{75}]$",
+    label="IQR $[q_{25}, q_{75}]$",
 )
 ev_seq = np.arange(7, 37)
 axes[1].semilogy(
@@ -310,13 +310,13 @@ axes[1].semilogy(
     "--",
     color=COLORS["crimson"],
     lw=1.5,
-    label="Seed-1 max EI value",
+    label="Seed-1 max EI",
 )
-axes[1].axhline(1e-3, ls=":", color="#444444", lw=1.0, label="Stopping gate $\\mathrm{EI}_{\\max} = 10^{-3}$")
+axes[1].axhline(1e-3, ls=":", color="#444444", lw=1.0, label="Gate $\\mathrm{EI}_{\\max} = 10^{-3}$")
 axes[1].set_xlabel("Cumulative evaluations $n$ [-]")
 axes[1].set_ylabel("Simple regret / max EI [-]")
-axes[1].legend(loc="lower left", fontsize=7.6)
-panel_label(axes[1], "(b)", x=0.90, y=0.95)
+axes[1].legend(loc="lower left", fontsize=7.2)
+panel_label(axes[1], "(b)", x=0.88, y=0.95)
 
 show_figure(fig, "ch17_drift_and_convergence")
 
@@ -337,7 +337,7 @@ print(
 # ### How to Read Figures 1 and 2
 #
 # - **Figure 1 (`ch17_calibration_and_loo`):** In panel **(a)**, the well-specified Matérn $5/2$ ARD surrogate evaluated with `include_noise=True` (cobalt circles) tracks the $45^{\circ}$ nominal-equals-empirical diagonal closely (`cov@50% = 0.623`, `cov@90% = 0.948`, `z_sd = 0.806`). Omitting observation noise (`include_noise=False`, coral squares) reduces empirical coverage (`cov@50% = 0.608`, `cov@90% = 0.935`, `z_sd = 0.854`) because latent $\sigma_N(\mathbf{x})$ vanishes near training data while test observations remain noisy. Fixing an oversmooth RBF lengthscale $\ell = 1.0$ (crimson triangles) collapses $90\text{ \%}$ coverage to `0.130` (`13.0 %`) with `z_sd = 13.561`. Panel **(b)** plots closed-form LOO predictions $\hat{y}_{-i} \pm 1.96 \hat{\sigma}_{-i}$ against observed responses $y_i$, confirming unbiased held-out tracking along the parity line.
-# - **Figure 2 (`ch17_drift_and_convergence`):** Panel **(a)** follows the three ARD lengthscales on a logarithmic scale from $n = 6$ to $n = 35$: early estimates shift by more than a factor of three while exploring basins, then stabilise over the final twelve evaluations with $\ell_1 > \ell_3 > \ell_2$ reflecting Hartmann-3's gentler curvature along $x_1$. Panel **(b)** pairs the five-seed median simple-regret trajectory and interquartile band (which require the known optimum $f^{\ast}$ to compute) with the practical observable stopping signal $\max_{\mathbf{u}}\operatorname{EI}(\mathbf{u})$ (dashed crimson curve), which crosses $10^{-3}$ once the main basin is resolved.
+# - **Figure 2 (`ch17_drift_and_convergence`):** Panel **(a)** follows the three ARD lengthscales on a logarithmic scale from $n = 6$ to $n = 35$: early estimates shift by more than a factor of three while exploring basins, then stabilise over the final twelve evaluations with $\ell_1 > \ell_2 > \ell_3$ reflecting Hartmann-3's gentler curvature along $x_1$. Panel **(b)** pairs the five-seed median simple-regret trajectory and interquartile band (which require the known optimum $f^{\ast}$ to compute) with the practical observable stopping signal $\max_{\mathbf{u}}\operatorname{EI}(\mathbf{u})$ (dashed crimson curve), which crosses $10^{-3}$ once the main basin is resolved.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -362,6 +362,6 @@ print(
 #
 # Complete worked solutions with quantitative verification assertions and publication figures are available in [Worked Solutions](../solutions/17_solutions.ipynb).
 #
-# 1. **Calibration and PIT goodness-of-fit under kernel misspecification:** Fit three surrogates to $n = 60$ noisy Hartmann-3 observations with noise $\sigma_\varepsilon = 0.05$ and evaluate them on $M = 500$ independent noisy validation points: (a) fitted Matérn $5/2$ ARD with `include_noise=True`, (b) fitted Matérn $5/2$ ARD with `include_noise=False`, and (c) fixed oversmooth RBF with $\ell = 1.0$, $\sigma_\varepsilon^2 = 10^{-4}$, and `optimize=False`. Compute empirical $50\text{ \%}$ and $90\text{ \%}$ coverages, standardised residual SD $s_z$, and the one-sample Kolmogorov-Smirnov uniformity $p$-value of the PIT values $p_m = \Phi(\tilde{z}_m)$ using `sf.ks_sf`.
-# 2. **Scaling of the plug-in constant-mean LOO discrepancy with sample size:** For sample sizes $n \in \{8, 20, 50\}$ on noisy Hartmann-3, compare `GP.loo()["mean"]` against brute-force $(n - 1)$-point refits under both fixed numerical mean `mean=m.m0` and fold-re-estimated `mean="constant"` (holding fitted kernel hyperparameters and noise fixed). Verify machine-precision agreement below $10^{-11}$ for fixed $m_0$ at all $n$ and verify that the maximum plug-in discrepancy decays monotonically as $n$ increases.
+# 1. **Calibration and PIT goodness-of-fit under kernel misspecification:** Fit three surrogates to $n = 60$ noisy Hartmann-3 observations with noise $\sigma_\varepsilon = 0.05$ and evaluate them on $M = 500$ independent noisy validation points: (a) fitted Matérn $5/2$ ARD with `include_noise=True`, (b) fitted Matérn $5/2$ ARD with `include_noise=False`, and (c) fixed oversmooth RBF with $\ell = 1.0$, $\sigma_\varepsilon^2 = 10^{-4}$, and `optimize=False`. Compute empirical $50\text{ \%}$ and $90\text{ \%}$ coverages, standardised residual SD $s_z$, and the one-sample Kolmogorov-Smirnov uniformity $p$ value of the PIT values $p_m = \Phi(\tilde{z}_m)$ using `sf.ks_sf`.
+# 2. **Scaling of the plug-in constant-mean LOO discrepancy with sample size:** For sample sizes $n \in \{8, 20, 50\}$ on noisy Hartmann-3, compare `GP.loo()["mean"]` against brute-force refits of $n - 1$ points under both fixed numerical mean `mean=m.m0` and fold-re-estimated `mean="constant"` (holding fitted kernel hyperparameters and noise fixed). Verify machine-precision agreement below $10^{-11}$ for fixed $m_0$ at all $n$ and verify that the maximum plug-in discrepancy decays monotonically as $n$ increases.
 # 3. **Acquisition fragility and out-of-sample calibration of a 40-run reactor campaign:** Compare `dg.hyperparameter_sensitivity` on Hartmann-3 at $n = 10$ versus $n = 36$ evaluations, then warm-start a 40-run noisy batch-reactor BO campaign (`12` logged runs from `reactor_initial.csv` + `28` sequential runs = `40` total runs) and audit its out-of-sample predictive coverage across $200$ fresh noisy test points uniformly sampled over `models.REACTOR_BOUNDS`. Visualise the PIT histograms and reactor calibration curve in `sol17_diagnostic_audit`.

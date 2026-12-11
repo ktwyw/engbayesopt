@@ -43,7 +43,7 @@ Checks are stratified into three verification tiers:
 | noise-free GP collapses posterior std at training inputs | exact posterior limit | 1.00498915e-05 | 0 | pass |
 | far from data posterior mean reverts to prior mean 0 | prior reversion | 3.209734887e-195 | 0 | pass |
 | far from data posterior variance reverts to prior variance 1 | prior reversion | 1 | 1 | pass |
-| analytic leave-one-out means match explicit n-1 refits | Rasmussen & Williams Eq. 5.12 | 9.103828802e-15 | 0 | pass |
+| analytic leave-one-out means match explicit n-1 refits | Rasmussen & Williams Eq. 5.12 | 8.881784197e-15 | 0 | pass |
 | constant mean shift equivariance (+5.0) | translation invariance | 8.881784197e-16 | 0 | pass |
 
 ### Optimisers
@@ -104,7 +104,7 @@ Checks are stratified into three verification tiers:
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
 | probability of feasibility P(c <= 0) for N(-0.5, 1) | scipy.stats.norm.cdf(0.5) | 0.6914624613 | 0.6914624613 | pass |
-| constrained Branin (x1^2 + x2^2 <= 50): constraint value at best_x | <= 0.0 | -34.94920051 | 1e-09 | pass |
+| constrained Branin (x1^2 + x2^2 <= 50): constraint value at best_x | <= 0.0 | -34.96670833 | 1e-09 | pass |
 | LogTransform maps geometric midpoint 10^-2.5 to 0.5 | exact log10 midpoint | 0.5 | 0.5 | pass |
 
 ### Multi-objective optimisation
@@ -158,7 +158,7 @@ Checks are stratified into three verification tiers:
 | standard normal quantile AS 241 vs SciPy across [1e-12, 1 - 1e-12] | scipy.stats.norm.ppf | 8.881784197e-16 | 0 | pass |
 | chi-square quantile (df = 4, p = 1 - 1e-10) | scipy.stats.chi2.ppf | 52.66796304 | 52.66796304 | pass |
 | F-distribution quantile (d1 = 3, d2 = 5, p = 1 - 1e-9) | scipy.stats.f.ppf | 8817.937012 | 8817.937012 | pass |
-| studentized range extreme quantile (k = 10, nu = 2, p = 0.999) | scipy.stats.studentized_range.ppf | 100.4983508 | 100.4983507 | pass |
+| studentized range extreme quantile (k = 10, nu = 2, p = 0.999) | scipy.stats.studentized_range.ppf | 100.4983506 | 100.4983507 | pass |
 
 ### Kernels
 
@@ -177,11 +177,11 @@ Checks are stratified into three verification tiers:
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
 | posterior mean (fixed hyperparameters) | scikit-learn GaussianProcessRegressor | 6.790301654e-10 | 0 | pass |
-| posterior std (latent, without noise) | scikit-learn | 4.757942929e-10 | 0 | pass |
-| posterior std (with observation noise) | scikit-learn | 4.190339187e-10 | 0 | pass |
+| posterior std (latent, without noise) | scikit-learn | 4.757930994e-10 | 0 | pass |
+| posterior std (with observation noise) | scikit-learn | 4.19032864e-10 | 0 | pass |
 | log marginal likelihood | scikit-learn | -2.183679087 | -2.183679095 | pass |
 | fitted hyperparameters maximise marginal likelihood vs scikit-learn | scikit-learn n_restarts_optimizer=5 | -0.5385331757 | -0.5385331757 | pass |
-| fitted ARD lengthscales vs scikit-learn | scikit-learn | 2.797502889e-07 | 0 | pass |
+| fitted ARD lengthscales vs scikit-learn | scikit-learn | 5.628430394e-07 | 0 | pass |
 
 ### Optimisers
 
@@ -217,8 +217,8 @@ Checks are stratified into three verification tiers:
 
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
-| posterior sample mean error (4000 draws) | Monte Carlo <= 0.02 | 0.001484352768 | 0.02 | pass |
-| posterior sample std error (4000 draws) | Monte Carlo <= 0.02 | 0.002000266015 | 0.02 | pass |
+| posterior sample mean error (4000 draws) | Monte Carlo <= 0.02 | 0.001484354432 | 0.02 | pass |
+| posterior sample std error (4000 draws) | Monte Carlo <= 0.02 | 0.002000265011 | 0.02 | pass |
 
 ### Acquisition functions
 
@@ -233,44 +233,44 @@ Checks are stratified into three verification tiers:
 
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
-| forrester: EI-BO simple regret after 30 evaluations | <= 0.1 | 8.17212964e-12 | 0.1 | pass |
-| branin: EI-BO simple regret after 30 evaluations | <= 0.1 | 1.637871934e-05 | 0.1 | pass |
-| hartmann3: EI-BO simple regret after 30 evaluations | <= 0.1 | 0.02050282914 | 0.1 | pass |
-| Branin (30 evals): median BO regret / median random-search regret | <= 0.10 | 0.001055496785 | 0.1 | pass |
-| Branin (30 evals): worst of 5 BO seeds minus best of 20 random searches | <= 0.05 | -0.0692835335 | 0.05 | pass |
-| LCB-BO simple regret on Branin (30 evals) | <= 0.1 | 0.01865469338 | 0.1 | pass |
-| PI-BO (xi=0.05) simple regret on Branin (30 evals) | <= 1.0 | 0.04082624903 | 1 | pass |
-| batch BO (q=3, local penalisation) simple regret on Branin | <= 0.1 | 0.006303416551 | 0.1 | pass |
-| noisy Branin (sd=2.0): true regret of posterior-mean recommendation | <= 1.0 | 0.175745071 | 1 | pass |
-| in-sample RMSE of predict_original in physical units on Branin | <= 0.5 | 1.613777745e-06 | 0.5 | pass |
+| forrester: EI-BO simple regret after 30 evaluations | <= 0.1 | 1.875379851e-10 | 0.1 | pass |
+| branin: EI-BO simple regret after 30 evaluations | <= 0.1 | 1.63560187e-05 | 0.1 | pass |
+| hartmann3: EI-BO simple regret after 30 evaluations | <= 0.1 | 0.08081813032 | 0.1 | pass |
+| Branin (30 evals): median BO regret / median random-search regret | <= 0.10 | 0.001160036773 | 0.1 | pass |
+| Branin (30 evals): worst of 5 BO seeds minus best of 20 random searches | <= 0.05 | -0.06738800103 | 0.05 | pass |
+| LCB-BO simple regret on Branin (30 evals) | <= 0.1 | 0.01796712412 | 0.1 | pass |
+| PI-BO (xi=0.05) simple regret on Branin (30 evals) | <= 1.0 | 0.1296217166 | 1 | pass |
+| batch BO (q=3, local penalisation) simple regret on Branin | <= 0.1 | 0.0160945428 | 0.1 | pass |
+| noisy Branin (sd=2.0): true regret of posterior-mean recommendation | <= 1.0 | 0.173176077 | 1 | pass |
+| in-sample RMSE of predict_original in physical units on Branin | <= 0.5 | 1.614831892e-06 | 0.5 | pass |
 
 ### Baselines
 
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
-| Nelder-Mead simple regret on Branin (60 evals) | <= 0.05 | 2.220805795e-07 | 0.05 | pass |
+| Nelder-Mead simple regret on Branin (60 evals) | <= 0.05 | 5.26206845e-07 | 0.05 | pass |
 | CMA-ES-lite worst-of-3 regret on 3-D sphere (200 evals) | <= 0.05 | 5.011955057e-05 | 0.05 | pass |
 
 ### Constrained optimisation
 
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
-| constrained Branin: simple regret of feasible recommendation | <= 0.5 | 1.471046602e-06 | 0.5 | pass |
+| constrained Branin: simple regret of feasible recommendation | <= 0.5 | 7.951459469e-06 | 0.5 | pass |
 
 ### Multi-objective optimisation
 
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
 | Monte Carlo hypervolume (with dominated & out-of-ref points) matches exact 2-D value | exact 2-D hypervolume | 9.0031725 | 9 | pass |
-| ParEGO hypervolume gain on ZDT1 over 20 iterations | > 0.0 | 3.89780917 | 0.001 | pass |
-| ParEGO non-dominated Pareto set cardinality on ZDT1 | >= 4 points | 8 | 4 | pass |
+| ParEGO hypervolume gain on ZDT1 over 20 iterations | > 0.0 | 2.845585201 | 0.001 | pass |
+| ParEGO non-dominated Pareto set cardinality on ZDT1 | >= 4 points | 9 | 4 | pass |
 
 ### Multi-fidelity co-kriging
 
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
-| two-fidelity co-kriging RMSE / high-only GP RMSE on Forrester | < 1.0 | 0.05134678423 | 0.75 | pass |
-| cost-aware two-fidelity BO simple regret on Forrester (budget 70) | <= 0.05 | 0.0003600498615 | 0.05 | pass |
+| two-fidelity co-kriging RMSE / high-only GP RMSE on Forrester | < 1.0 | 0.05138529089 | 0.75 | pass |
+| cost-aware two-fidelity BO simple regret on Forrester (budget 80) | <= 0.05 | 0.0003600498615 | 0.05 | pass |
 | number of fidelity levels queried by cost-aware acquisition | both low and high (2) | 2 | 2 | pass |
 
 ### Diagnostics and the forest surrogate
@@ -278,6 +278,6 @@ Checks are stratified into three verification tiers:
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
 | empirical coverage of nominal 90 % GP predictive intervals (400 test points) | nominal 0.90 | 0.9025 | 0.9 | pass |
-| standardised residual standard deviation on 400 test points | nominal 1.00 | 0.9867905326 | 1 | pass |
+| standardised residual standard deviation on 400 test points | nominal 1.00 | 0.9867894817 | 1 | pass |
 | random-forest training R^2 | >= 0.90 | 0.9863011672 | 0.9 | pass |
 | forest-BO Branin best_y / median random-search best_y (40 evals) | < 1.0 | 0.5325991725 | 0.95 | pass |

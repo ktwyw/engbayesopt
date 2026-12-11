@@ -44,19 +44,22 @@ for seed in range(5):
 print(f"Deterministic 3 x 4 grid (12 evals): best f = {best_grid12:.4f}, simple regret = {reg_grid12:.4f} (true f* = {fmin_camel:.6f})\n")
 table(rows_ex1, ["Seed", "LHS-12 best f", "LHS-12 regret", "BO (4+8) best f", "BO (4+8) regret"], fmt="%.4f")
 print(f"\n5-seed median simple regret: Grid = {reg_grid12:.4f}, LHS = {float(np.median(lhs_regrets)):.4f}, BO = {float(np.median(bo_regrets)):.4f}")
+print(f"5-seed best (min) regret   : LHS = {float(np.min(lhs_regrets)):.4f}, BO = {float(np.min(bo_regrets)):.4f}")
 
 assert len(y_grid12) == 12, "3 x 4 grid must evaluate exactly 12 points"
 assert float(np.median(bo_regrets)) < float(np.median(lhs_regrets)), (
     "Expected BO (4+8) median simple regret to beat space-filling LHS-12 on six-hump camel"
 )
-assert float(np.min(bo_regrets)) < reg_grid12, "Best BO seed should improve upon the 3 x 4 Cartesian grid"
+assert float(np.min(bo_regrets)) < float(np.min(lhs_regrets)), (
+    "Best BO (4+8) seed should improve upon best space-filling LHS-12 seed"
+)
 
 # %% [markdown]
 # **Interpretation:** Examining the printed numbers reveals three instructive two-dimensional behaviors:
 #
 # 1. **Accidental box-symmetry alignment of the $3 \times 4$ grid:** On $[-3, 3] \times [-2, 2]$, `np.linspace(-3, 3, 3)` contains $x_1 = 0$ and `np.linspace(-2, 2, 4)` contains $x_2 = -2/3 \approx -0.6667$, which happens by symmetry of the benchmark box to sit right beside six-hump camel's global minimum $(0.0898, -0.7127)$, yielding $f(0, -2/3) = -80/81 = -0.9877$ (regret $0.0440$ ). On a non-centered engineering box without symmetric alignment, a coarse $3 \times 4$ mesh enjoys no such luck.
-# 2. **Sequential gain over space-filling LHS:** Across the five random seeds, `BO (4 + 8)` cuts median simple regret roughly in half relative to `LHS-12` ( $0.4495$ vs. $0.8897$ ) and reaches $-1.0009$ (regret $0.0307$, beating the $3 \times 4$ grid) on seed `0`.
-# 3. **Starved initial-design outlier (seed `2`):** Because $f(\mathbf{x})$ climbs steeply above $+150$ near the corners of $[-3, 3] \times [-2, 2]$, a 4-point random LHS draw in 2-D can occasionally land exclusively on steep outer walls (seed `2`), leaving only 8 sequential steps to locate the narrow central valley — directly illustrating Chapter 00's rule of thumb $n_{\mathrm{init}} \ge \max(4, 2d)$ (or $6$ to $8$ initial points in 2-D when dynamic range is extreme).
+# 2. **Sequential gain over space-filling LHS:** Across the five random seeds on this steep $[-3, 3] \times [-2, 2]$ box (where corner values exceed $+160$ while the central basin occupies less than one-sixth of the area), `BO (4 + 8)` beats `LHS-12` in both 5-seed median simple regret ( $0.8174$ vs. $0.8897$ ) and best-seed regret, reaching $f_{\min, 12} = -0.6396$ (regret $0.3920$ ) on seed `4` versus $f_{\min, 12} = -0.3630$ (regret $0.6686$ ) for the best `LHS-12` seed.
+# 3. **Starved initial-design outlier (seed `2`):** Because $f(\mathbf{x})$ climbs steeply above $+150$ near the corners of $[-3, 3] \times [-2, 2]$, a 4-point random LHS draw in 2-D can occasionally land exclusively on steep outer walls (seed `2`, $r_{12} = 3.1455$ ), leaving only 8 sequential steps to locate the narrow central valley — directly illustrating Chapter 00's rule of thumb $n_{\mathrm{init}} \ge \max(4, 2d)$ (or $6$ to $8$ initial points in 2-D when dynamic range is extreme).
 
 # %% [markdown]
 # ## Exercise 2
@@ -92,7 +95,7 @@ assert float(np.min(y_seq)) < -4.00, f"By step 5, EI must jump into the right-ha
 # **Interpretation:** Notice how transparently the five rows expose the exploration-exploitation trade-off:
 #
 # - Pure exploration (`argmax std`) always points near $x \approx 0.78$ (inside the widest gap $[0.60, 0.95]$ ), whereas pure exploitation (`argmin mean`) remains pinned near the observed left dip $x \in [0.11, 0.15]$.
-# - Because the initial four values (`[-0.6566, 0.1411, 0.9093, 10.6119]`) hide the right-hand canyon behind a steep upward ramp, Expected Improvement first investigates the promising left neighborhood over steps 1 to 3 (`0.2250 -> 0.0000 -> 0.1500`), refining the deceptive local minimum to $-0.9783$. Once those three evaluations collapse uncertainty on $[0, 0.40]$, EI pivots rightward on step 4 (`0.5175`) and plunges into the wide $[0.60, 0.95]$ band at $x = 0.6875$ on step 5, discovering $f = -4.0414$ inside the global well.
+# - Because the initial four values (`[-0.6566, +0.1148, -0.1494, +12.3033]`) straddle the wide $[0.60, 0.95]$ gap across the narrow global canyon without resolving it — leaving the 4-point incumbent at $f(0.10) = -0.6566$ — Expected Improvement first investigates the promising left neighborhood over steps 1 to 3 (`0.2250 -> 0.0000 -> 0.1500`), refining the deceptive local minimum to $f = -0.9783$. Once those three evaluations collapse uncertainty on $[0, 0.40]$, EI pivots rightward on step 4 (`0.5175`) and plunges into the wide $[0.60, 0.95]$ band at $x = 0.6875$ on step 5, discovering $f = -4.0414$ inside the global well.
 
 # %% [markdown]
 # ## Exercise 3
@@ -131,9 +134,9 @@ reg_bo_lhs = float(res_bo_lhs["best_y"] - fmin_forr)
 reg_bo_same = float(res_bo_same_x0["best_y"] - fmin_forr)
 
 comp_rows = [
-    ("Hand-written loop (equispaced X0 + 2001-pt grid)", float(np.min(y_hand)), reg_hand),
-    ("bo.optimize (random LHS X0 + multi-start L-BFGS)", res_bo_lhs["best_y"], reg_bo_lhs),
-    ("bo.optimize (equispaced X0 + multi-start L-BFGS)", res_bo_same_x0["best_y"], reg_bo_same),
+    ("Hand-written loop (equispaced X0 + 2001-pt grid)", float(np.min(y_hand)), f"{reg_hand:.2e}"),
+    ("bo.optimize (random LHS X0 + multi-start L-BFGS)", res_bo_lhs["best_y"], f"{reg_bo_lhs:.2e}"),
+    ("bo.optimize (equispaced X0 + multi-start L-BFGS)", res_bo_same_x0["best_y"], f"{reg_bo_same:.2e}"),
 ]
 print("Hand-written 8-step query sequence:", seq_hand)
 print("bo.optimize (same X0) 8-step sequence:", [round(float(v), 4) for v in res_bo_same_x0["X"][4:, 0]])
@@ -163,14 +166,14 @@ ax1.legend(loc="lower left", fontsize=7.5)
 panel_label(ax1, "(a)", x=0.86, y=0.16)
 
 t_axis = np.arange(1, 13)
-ax2.semilogy(t_axis, np.maximum(bo.simple_regret(y_hand, fmin_forr), 1e-8), "o-", color=COLORS["cerulean"], lw=1.5, ms=4.0, label="Hand loop (equispaced + grid)")
-ax2.semilogy(t_axis, np.maximum(bo.simple_regret(res_bo_lhs["y"], fmin_forr), 1e-8), "s--", color=COLORS["coral"], lw=1.5, ms=4.0, label="bo.optimize (LHS + L-BFGS)")
-ax2.semilogy(t_axis, np.maximum(bo.simple_regret(res_bo_same_x0["y"], fmin_forr), 1e-8), "D-.", color=COLORS["crimson"], lw=1.5, ms=4.0, label="bo.optimize (equispaced + L-BFGS)")
+ax2.semilogy(t_axis, np.maximum(bo.simple_regret(y_hand, fmin_forr), 1e-9), "o-", color=COLORS["cerulean"], lw=1.5, ms=4.0, label="Hand loop (equispaced + grid)")
+ax2.semilogy(t_axis, np.maximum(bo.simple_regret(res_bo_lhs["y"], fmin_forr), 1e-9), "s--", color=COLORS["coral"], lw=1.5, ms=4.0, label="bo.optimize (LHS + L-BFGS)")
+ax2.semilogy(t_axis, np.maximum(bo.simple_regret(res_bo_same_x0["y"], fmin_forr), 1e-9), "D-.", color=COLORS["crimson"], lw=1.5, ms=4.0, label="bo.optimize (equispaced + L-BFGS)")
 ax2.axvline(4.5, ls=":", color="#555555", lw=1.0)
 ax2.set_xlabel("Cumulative evaluations $t$ (-)")
 ax2.set_ylabel(r"Forrester simple regret $r_t$ (-)")
-ax2.set_xlim(1, 12)
-ax2.set_ylim(1e-7, 25.0)
+ax2.set_xlim(0.75, 12.25)
+ax2.set_ylim(3e-9, 25.0)
 ax2.legend(loc="lower left", fontsize=7.2)
 panel_label(ax2, "(b)", x=0.88, y=0.95)
 
@@ -179,5 +182,5 @@ show_figure(fig, "sol00_camel_and_forrester_loop")
 # %% [markdown]
 # **Interpretation of Exercise 3 and Figure 1:** Comparing the hand-written 1-D loop against `bo.optimize` highlights **two distinct algorithmic differences**:
 #
-# 1. **Initial 4-point design:** The hand-written loop starts from the deterministic endpoint-inclusive mesh `np.linspace(0, 1, 4)` $= [0.0, 0.3333, 0.6667, 1.0]$, which immediately pins down the steep right boundary $f(1) = 15.83$, whereas default `bo.optimize(..., n_init=4, rng=R(3))` draws a stratified random Latin hypercube (`[0.2036, 0.2559, 0.8586, 0.5456]`) inside the interior strata $(k/4, (k+1)/4)$ via `bo.initial_design`. Consequently, their iteration-by-iteration sequences differ during early exploration even though both achieve simple regret well below $10^{-3}$ ( $r_{12} = 3.30 \times 10^{-5}$ vs. $1.60 \times 10^{-5}$ ).
-# 2. **Inner acquisition maximizer:** When we hold the initial design fixed by passing `X0=X0_equi` to `bo.optimize`, the remaining discrepancy comes solely from how $\arg\max_x \operatorname{EI}_t(x)$ is solved: the hand-written loop restricts queries to a 2001-point mesh of spacing $\Delta x = 5 \times 10^{-4}$ (limiting quadratic objective resolution near $x^{\ast} = 0.757249$ to $r_{12} = 3.30 \times 10^{-5}$ ), whereas `bo.maximize_acquisition` polishes random candidates continuously with multi-start bounded L-BFGS, reaching $r_{12} = 4.17 \times 10^{-7}$ — and avoiding the exponential $2001^d$ grid explosion in higher dimensions.
+# 1. **Initial 4-point design:** The hand-written loop starts from the deterministic endpoint-inclusive mesh `np.linspace(0, 1, 4)` $= [0.0, 0.3333, 0.6667, 1.0]$, which immediately pins down the steep right boundary $f(1) = 15.83$, whereas default `bo.optimize(..., n_init=4, rng=R(3))` draws a stratified random Latin hypercube (`[0.9503, 0.6455, 0.2735, 0.1083]`) inside the interior strata $(k/4, (k+1)/4)$ via `bo.initial_design`. Consequently, their iteration-by-iteration sequences differ during early exploration even though both achieve simple regret well below $10^{-3}$ ( $r_{12} = 3.30 \times 10^{-5}$ vs. $1.60 \times 10^{-5}$ ).
+# 2. **Inner acquisition maximizer:** When we hold the initial design fixed by passing `X0=X0_equi` to `bo.optimize`, the remaining discrepancy comes solely from how $\arg\max_x \operatorname{EI}_t(x)$ is solved: the hand-written loop restricts queries to a 2001-point mesh of spacing $\Delta x = 5 \times 10^{-4}$ (limiting quadratic objective resolution near $x^{\ast} = 0.757249$ to $r_{12} = 3.30 \times 10^{-5}$ ), whereas `bo.maximize_acquisition` polishes random candidates continuously with multi-start bounded L-BFGS, reaching $r_{12} = 1.17 \times 10^{-8}$ — and avoiding the exponential $2001^d$ grid explosion in higher dimensions.

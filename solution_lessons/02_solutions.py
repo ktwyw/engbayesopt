@@ -89,7 +89,7 @@ print(f"\nMatern 5/2 max errors: kernel={err_k:.2e}, vs library grad={err_g_lib:
 # **Interpretation:** Notice the crossover revealed by the printed table in Part (a):
 #
 # - **Near the origin ( $r/\ell = 0.20$ ):** Matérn kernels decay *more rapidly* than RBF (`0.8187` for Matérn $1/2$ and `0.9680` for Matérn $5/2$, versus `0.9802` for RBF), reflecting sharper local decorrelation and rougher small-scale curvature ( $1 - r$ or $1 - \frac{5}{6}r^2$ vs. $1 - \frac{1}{2}r^2$ ).
-# - **In the far tail ( $r/\ell \ge 2.4$ ):** Because super-exponential Gaussian decay $\exp(-r^2/2)$ eventually drops much faster than simple exponential decay $\exp(-\sqrt{2\nu} r)$, RBF crosses the $5\%$ correlation threshold *earliest* at $r_{0.05}/\ell = \sqrt{-2\ln 0.05} = 2.4477$, followed by Matérn $5/2$ at $2.6469$, Matérn $3/2$ at $2.7389$, and Matérn $1/2$ at $-\ln 0.05 = 2.9957$. At $r/\ell = 3.00$, Matérn $1/2$ retains nearly $4.5\times$ the correlation of RBF (`0.04979` vs. `0.01111`).
+# - **In the far tail ( $r/\ell \ge 2.4$ ):** Because super-exponential Gaussian decay $\exp(-r^2/2)$ eventually drops much faster than simple exponential decay $\exp(-\sqrt{2\nu} r)$, RBF crosses the $5\%$ correlation threshold *earliest* at $r_{0.05}/\ell = \sqrt{-2\ln 0.05} = 2.44775$, followed by Matérn $5/2$ at $2.64690$, Matérn $3/2$ at $2.73887$, and Matérn $1/2$ at $r_{0.05}/\ell = -\ln 0.05 = 2.99573$. At $r/\ell = 3.00$, Matérn $1/2$ retains nearly $4.5\times$ the correlation of RBF (`0.04979` vs. `0.01111`).
 
 # %% [markdown]
 # ## Exercise 2
@@ -149,7 +149,7 @@ ax1.scatter(t_train[:, 0], y_drift, color="#111111", s=10, zorder=4)
 ax1.axvline(6.0, ls=":", color="#444444", lw=1.0)
 ax1.set_xlabel(r"Time $t$ (-)")
 ax1.set_ylabel(r"Response $y(t)$ (-)")
-ax1.set_xlim(0.0, 9.0)
+ax1.set_xlim(-0.2, 9.2)
 ax1.set_ylim(-1.6, 4.4)
 ax1.legend(loc="upper left", fontsize=7.5)
 panel_label(ax1, "(a)", x=0.88, y=0.95)
@@ -168,14 +168,14 @@ ax2.scatter(t_train[:, 0], y_drift, color="#111111", s=10, zorder=4)
 ax2.axvline(6.0, ls=":", color="#444444", lw=1.0)
 ax2.set_xlabel(r"Time $t$ (-)")
 ax2.set_ylabel(r"Response $y(t)$ (-)")
-ax2.set_xlim(0.0, 9.0)
+ax2.set_xlim(-0.2, 9.2)
 ax2.legend(loc="upper left", fontsize=7.5)
 panel_label(ax2, "(b)", x=0.88, y=0.95)
 
 show_figure(fig, "sol02_composite_extrapolation")
 
 # %% [markdown]
-# **Interpretation of Exercise 2 and Figure 1:** Pure `RBF` (panel a, crimson) fits the six observed oscillations by adopting a short lengthscale, which incurs a heavy determinant complexity penalty and causes the prediction beyond $t = 6$ to decay immediately back to the sample mean $\bar{y}$. Pure `Periodic` (panel a, cerulean) cannot reconcile strict periodicity $f(t + p) = f(t)$ with the $+0.3t$ secular drift and inflates its noise estimate to absorb the mismatch. Composing `Periodic + Linear` (panel b, cobalt) raises the log marginal likelihood by tens of nats, pins down the true period $p = 1.000$ and noise variance $\sigma_n^2 \approx 0.01 = 0.10^2$, and extrapolates coherently across all three unseen cycles $t \in [6, 9]$.
+# **Interpretation of Exercise 2 and Figure 1:** Pure `RBF` (panel a, crimson) fits the six observed oscillations by adopting a short lengthscale, which incurs a heavy determinant complexity penalty and causes the prediction beyond $t = 6$ to decay immediately back to the sample mean $\bar{y}$. Pure `Periodic` (panel a, cerulean) cannot reconcile strict periodicity $f(t + p) = f(t)$ with the $+0.3t$ secular drift and inflates its noise estimate to absorb the mismatch. Composing `Periodic + Linear` (panel b, cobalt) raises the log marginal likelihood by tens of nats, pins down the true period ( $p = 0.9990 \approx 1.00$ ) and noise variance $\sigma_n^2 = 0.0106 \approx 0.10^2$, and extrapolates coherently across all three unseen cycles $t \in [6, 9]$.
 
 # %% [markdown]
 # ## Exercise 3
@@ -205,6 +205,13 @@ table(
     ["Sample size n", "Med ell_0", "IQR ell_0", "Med ell_1", "IQR ell_1", "Med ell_2 (inert)", "IQR ell_2"],
     fmt="%.3f",
 )
+for n_obs in (20, 60):
+    mins = np.min(ells_by_n[n_obs], axis=0)
+    maxs = np.max(ells_by_n[n_obs], axis=0)
+    print(
+        f"n = {n_obs} 5-seed min..max: ell_0 in [{mins[0]:.3f}, {maxs[0]:.3f}], "
+        f"ell_1 in [{mins[1]:.3f}, {maxs[1]:.3f}], ell_2 in [{mins[2]:.3f}, {maxs[2]:.3f}]"
+    )
 
 assert float(np.median(ells_by_n[60][:, 0])) < 2.0, "Active nonlinear x_0 must keep short lengthscale < 2.0"
 assert float(np.median(ells_by_n[60][:, 0])) < 0.25 * float(np.median(ells_by_n[60][:, 1])), (
@@ -215,4 +222,4 @@ assert float(np.median(ells_by_n[60][:, 2])) > 20.0 * float(np.median(ells_by_n[
 )
 
 # %% [markdown]
-# **Interpretation:** At $n = 60$, Automatic Relevance Determination cleanly separates all three sensitivities across seeds: $\ell_0$ locks tightly onto the oscillatory coordinate $x_0$, $\ell_1$ settles at an intermediate multi-unit scale matching the gentle linear slope $+0.3 x_1$, and $\ell_2$ pushes toward the upper hyperparameter box bound ( $e^6 \approx 403$ ), silencing $x_2$. At $n = 20$ in three dimensions, random projection alignments occasionally leave moderate sensitivity on $x_2$ or blur $\ell_1$ and $\ell_2$, confirming that ARD factor screening becomes sharp only once sample density exceeds roughly $10$ to $15$ observations per active coordinate.
+# **Interpretation:** Because $x_2$ contributes exact zero signal ( $0 \cdot x_2$ ) under modest noise ( $\sigma_n = 0.05$ ), Automatic Relevance Determination already drives $\ell_2$ onto or near the upper hyperparameter box bound ( $e^6 \approx 403.429$, with $\mathrm{IQR} = 0.000$ at both $n = 20$ and $n = 60$, and 5-seed minimum $229.904$ at $n = 60$ ), cleanly silencing the inert coordinate by more than twentyfold relative to $\ell_1$. Increasing sample volume from $n = 20$ to $n = 60$ stabilizes the active-factor hierarchy $\ell_0 \ll \ell_1 \ll \ell_2$ against small-sample underestimation: at $n = 20$, sparse 3-D coverage pulls one seed down to $(\ell_0, \ell_1) = (0.441, 2.201)$ around medians $(0.880, 8.170)$, whereas at $n = 60$ denser coverage shifts the medians to $(\ell_0, \ell_1) = (1.137, 10.684)$ (with $\min \ell_0 = 0.716$ and $\min \ell_1 = 6.762$ ), cleanly separating rapid nonlinear curvature along $x_0$ from the gentle linear slope $+0.3 x_1$.

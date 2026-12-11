@@ -1,7 +1,7 @@
 # %% [markdown]
 # # 07 · Noisy Observations, Incumbent Bias, and Posterior Recommendations
 #
-# **Companion Course:** Engineering Bayesian Optimisation (`engbayesopt` v1.0.0)  
+# **Companion Course:** Engineering Bayesian Optimization (`engbayesopt` v1.1.0)  
 # **Prerequisites:** Chapters 05–06 (Standardized sequential BO loop and exploration–exploitation policies)  
 # **Estimated Study Time:** 60 minutes
 #
@@ -9,10 +9,10 @@
 #
 # ## 1. Learning Objectives and Engineering Context
 #
-# Physical laboratory measurements and stochastic engineering simulations—such as chromatographic yield assays, fatigue-life testing, or molecular-dynamics free-energy estimates—never return the latent deterministic response $f(\mathbf{x})$ directly. Instead, each experiment returns a noisy realization $y_i = f(\mathbf{x}_i) + \varepsilon_i$ corrupted by irreproducible measurement or sampling error $\varepsilon_i$. Applying noise-free Bayesian optimisation directly to noisy data fails in three distinct ways:
+# Physical laboratory measurements and stochastic engineering simulations—such as chromatographic yield assays, fatigue-life testing, or molecular-dynamics free-energy estimates—never return the latent deterministic response $f(\mathbf{x})$ directly. Instead, each experiment returns a noisy realization $y_i = f(\mathbf{x}_i) + \varepsilon_i$ corrupted by irreproducible measurement or sampling error $\varepsilon_i$. Applying noise-free Bayesian optimization directly to noisy data fails in three distinct ways:
 # 1. **Surrogate overfitting:** Fixing observation noise near zero forces the Gaussian process to interpolate random fluctuations via artificially short lengthscales.
 # 2. **Incumbent downward bias (the winner's curse):** Among $n$ noisy measurements, the smallest observed value $y_{\min} = \min_{1 \le i \le n} y_i$ systematically underestimates the true latent value at that point because extreme downward noise realizations win the minimum selection.
-# 3. **Reporting lucky outliers:** Returning $\mathbf{x}_{\text{obs}} = \arg\min_{1 \le i \le n} y_i$ at the end of an experimental campaign recommends whichever run experienced the most favourable random perturbation rather than the operating condition with the best underlying mean performance.
+# 3. **Reporting lucky outliers:** Returning $\mathbf{x}_{\text{obs}} = \arg\min_{1 \le i \le n} y_i$ at the end of an experimental campaign recommends whichever run experienced the most favorable random perturbation rather than the operating condition with the best underlying mean performance.
 #
 # This chapter formulates the Gaussian noisy observation model, proves the downward bias of raw plug-in incumbents via Jensen's inequality, derives the denoised posterior-mean incumbent (`acq.noisy_ei_incumbent`), and separates intermediate evaluation selection from final risk-neutral reporting via `bo.recommend`.
 #
@@ -78,7 +78,7 @@ from engbayesopt import (
 #
 # ### Evaluation Selection Versus Terminal Reporting (`bo.recommend`)
 #
-# During sequential iterations $t = 1, \dots, T$, the campaign selects $\mathbf{x}_{n+1} = \arg\max_{\mathbf{x} \in \mathcal{X}} \operatorname{EI}_n(\mathbf{x}; \hat{f}_{\min, n})$, deliberately trading lower $\mu_n(\mathbf{x})$ against larger $\sigma_n(\mathbf{x})$ because intermediate uncertainty reduction informs subsequent decisions. Once the final observation $y_N$ at $N = n_0 + T$ is recorded, no further experiments remain; information gain has zero terminal value. A risk-neutral engineer minimising expected terminal loss $\mathbb{E}[f(\mathbf{x}_{\text{rec}}) \mid \mathcal{D}_N]$ must report a minimiser of the terminal posterior mean. Restricting candidate recommendations to the evaluated design set $\mathcal{D}_N$ avoids extrapolating into unverified boundary corners (`bo.recommend`):
+# During sequential iterations $t = 1, \dots, T$, the campaign selects $\mathbf{x}_{n+1} = \arg\max_{\mathbf{x} \in \mathcal{X}} \operatorname{EI}_n(\mathbf{x}; \hat{f}_{\min, n})$, deliberately trading lower $\mu_n(\mathbf{x})$ against larger $\sigma_n(\mathbf{x})$ because intermediate uncertainty reduction informs subsequent decisions. Once the final observation $y_N$ at $N = n_0 + T$ is recorded, no further experiments remain; information gain has zero terminal value. A risk-neutral engineer minimizing expected terminal loss $\mathbb{E}[f(\mathbf{x}_{\text{rec}}) \mid \mathcal{D}_N]$ must report a minimizer of the terminal posterior mean. Restricting candidate recommendations to the evaluated design set $\mathcal{D}_N$ avoids extrapolating into unverified boundary corners (`bo.recommend`):
 #
 # $$
 # \mathbf{x}_{\text{rec}} = \arg\min_{\mathbf{x}_i \in \mathcal{D}_N} \mu_N(\mathbf{x}_i), \qquad r_{\text{true}}(\mathbf{x}_{\text{rec}}) = f(\mathbf{x}_{\text{rec}}) - f^{\ast}.
@@ -171,12 +171,12 @@ table(
 )
 
 # %% [markdown]
-# Across 300 noisy realizations on the 18-point Forrester design, $\mathbb{E}[\min_i y_i]$ undershoots the true grid minimum by nearly a full objective unit due to the winner's curse, while GP kernel smoothing cuts point-wise mean-squared error by more than half and recovers the noise standard deviation accurately.
+# Across 300 noisy realizations on the 18-point Forrester design, $\mathbb{E}[\min_i y_i]$ undershoots the true grid minimum by more than $0.40$ objective units due to the winner's curse, while GP kernel smoothing cuts point-wise mean-squared error by more than half and recovers the noise standard deviation accurately.
 #
 # > **Numerical Watch-Outs:**
 # > - **Never pass `include_noise=True` into Expected Improvement:** If $\sigma_{y,n}(\mathbf{x}) = \sqrt{\sigma_n^2(\mathbf{x}) + \sigma_\varepsilon^2}$ is substituted for $\sigma_n(\mathbf{x})$ in EI, already-replicated points with $\sigma_n(\mathbf{x}) \approx 0$ retain positive artificial variance $\sigma_\varepsilon^2$, causing the loop to re-sample the incumbent indefinitely without gaining information.
 # > - **Small-sample noise collapse for $n < 10$:** With very few initial points, marginal-likelihood fitting cannot reliably separate smooth signal curvature from observation scatter and may drive `model.noise` down toward `noise_floor` (equal to $10^{-10}$ by default) or up to the total sample variance. Supplying at least $n_0 \ge \max(6, 2d + 2)$ initial runs—or fixing a physically known assay repeatability variance via `fit_noise=False`—stabilizes early iterations.
-# > - **Why `bo.recommend` restricts to evaluated points $\mathcal{D}_N$:** Optimising $\mu_N(\mathbf{x})$ continuously over all of $\mathcal{X}$ risks selecting an unsampled domain corner where a constant-mean or extrapolating trend dips slightly while $\sigma_N(\mathbf{x})$ is huge. Selecting $\arg\min_{\mathbf{x}_i \in \mathcal{D}_N} \mu_N(\mathbf{x}_i)$ guarantees the reported recipe is supported directly by nearby measurements.
+# > - **Why `bo.recommend` restricts to evaluated points $\mathcal{D}_N$:** Optimizing $\mu_N(\mathbf{x})$ continuously over all of $\mathcal{X}$ risks selecting an unsampled domain corner where a constant-mean or extrapolating trend dips slightly while $\sigma_N(\mathbf{x})$ is huge. Selecting $\arg\min_{\mathbf{x}_i \in \mathcal{D}_N} \mu_N(\mathbf{x}_i)$ guarantees the reported recipe is supported directly by nearby measurements.
 
 # %% [markdown]
 # ## 4. Library Workflow and Publication Visuals
@@ -189,12 +189,12 @@ table(
 
 # %%
 # Construct a clean, reproducible 18-point noisy Forrester dataset containing a realistic downward noise spike
-rng_fig1 = R(19)
+rng_fig1 = R(74)
 X_f1 = np.sort(bo.initial_design(18, 1, rng_fig1), axis=0)
 eps_f1 = sigma_eps_1d * rng_fig1.standard_normal(len(X_f1))
 y_f1 = np.array([f_forr(x) for x in X_f1]) + eps_f1
 
-m_f1, mu_f1, sd_f1 = bo.fit_model(X_f1, y_f1, rng=R(19))
+m_f1, mu_f1, sd_f1 = bo.fit_model(X_f1, y_f1, rng=R(74))
 u_dense = np.linspace(0.0, 1.0, 400)[:, None]
 f_dense = np.array([f_forr(u) for u in u_dense])
 
@@ -261,7 +261,7 @@ show_figure(fig, "ch07_noisy_posterior")
 # %% [markdown]
 # ### Multi-Seed Recommendation Regret and Noise-Budget Scaling on 2-D Branin (`ch07_recommendation_regret`)
 #
-# We now evaluate 2-D Branin on $[-5, 10] \times [0, 15]$ (where $f^{\ast} = 5/(4\pi) \approx 0.397887$ and the typical interior range spans $0.4\text{--}80$ units) corrupted by additive Gaussian observation noise $\sigma_\varepsilon = 8.0$. Across **10 matched random seeds** (`n_seeds = 10`, using $n_0 = 6$ initial runs plus $T = 18$ sequential iterations for $24$ total evaluations), we track at every evaluation count $n \in \{6, 9, \dots, 24\}$ the **true noise-free simple regret** of two terminal reporting rules:
+# We now evaluate 2-D Branin on $[-5, 10] \times [0, 15]$ (where $f^{\ast} = 5/(4\pi) \approx 0.397887$ and the typical interior range spans 0.4–80 units) corrupted by additive Gaussian observation noise $\sigma_\varepsilon = 8.0$. Across **10 matched random seeds** (`n_seeds = 10`, using $n_0 = 6$ initial runs plus $T = 18$ sequential iterations for $24$ total evaluations), we track at every evaluation count $n \in \{6, 9, \dots, 24\}$ the **true noise-free simple regret** of two terminal reporting rules:
 # 1. **Posterior-mean recommendation (`bo.recommend`):** $f(\arg\min_{\mathbf{x}_i \in \mathcal{D}_n} \mu_n(\mathbf{x}_i)) - f^{\ast}$.
 # 2. **Raw best-observed input (`argmin y`):** $f(\arg\min_{1 \le i \le n} y_i) - f^{\ast}$.
 #
@@ -377,7 +377,7 @@ ax1.fill_between(eval_checkpoints, raw_q25, raw_q75, color=COLORS["peach"], alph
 ax1.set_xlabel("Cumulative noisy evaluations $n$")
 ax1.set_ylabel("True regret $f(\\mathbf{x}) - f^{\\ast}$")
 ax1.legend(loc="upper right", fontsize=7.3)
-panel_label(ax1, "(a)", x=0.04, y=0.95)
+panel_label(ax1, "(a)", x=0.05, y=0.14)
 
 x_pos = np.arange(len(noise_levels))
 w_b = 0.34
@@ -396,7 +396,7 @@ show_figure(fig, "ch07_recommendation_regret")
 # %% [markdown]
 # ### How to Read Figures 7.1 and 7.2
 #
-# - **Figure 7.1a (`ch07_noisy_posterior`, left):** Displays 18 noisy Forrester observations (with $\sigma_\varepsilon = 1.2$, black circles) alongside the exact objective $f(x)$ (dashed grey) and GP posterior mean $\mu_n(x)$ (solid cobalt). The inner pale-ice envelope is the $95\%$ **latent credible band** for $f(x)$ (`include_noise=False`), which narrows substantially where observations cluster, whereas the outer peach envelope is the $95\%$ **noisy predictive band** for a single measurement $y_{\text{new}}$ (`include_noise=True`), which remains bounded below by $\pm 1.96 \hat{\sigma}_\varepsilon$. A downward noise draw pulls the raw observed minimum $y_{\min}$ (crimson dotted line) more than two objective units below the denoised posterior-mean incumbent $\hat{f}_{\min}$ (cobalt dash-dotted line).
+# - **Figure 7.1a (`ch07_noisy_posterior`, left):** Displays 18 noisy Forrester observations (with $\sigma_\varepsilon = 1.2$, black circles) alongside the exact objective $f(x)$ (dashed grey) and GP posterior mean $\mu_n(x)$ (solid cobalt). The inner pale-ice envelope is the $95\%$ **latent credible band** for $f(x)$ (`include_noise=False`), which narrows substantially where observations cluster, whereas the outer peach envelope is the $95\%$ **noisy predictive band** for a single measurement $y_{\text{new}}$ (`include_noise=True`), which remains bounded below by $\pm 1.96 \hat{\sigma}_\varepsilon$. A downward noise draw pulls the raw observed minimum $y_{\min}$ (crimson dotted line) nearly two objective units below the denoised posterior-mean incumbent $\hat{f}_{\min}$ (cobalt dash-dotted line).
 # - **Figure 7.1b (`ch07_noisy_posterior`, right):** Shows the immediate consequence for Expected Improvement. Measuring improvement against the downward-biased raw outlier $y_{\min}$ collapses naive EI (crimson dashed curve) nearly to zero across the genuine global basin at $x^{\ast} = 0.757$, whereas denoised EI using $\hat{f}_{\min}$ (solid cobalt curve) concentrates peak acquisition right over $x^{\ast}$.
 # - **Figure 7.2a (`ch07_recommendation_regret`, left):** Compares true noise-free simple regret across **10 seeds** on noisy 2-D Branin with $\sigma_\varepsilon = 8.0$. Note that unlike deterministic best-so-far curves, noisy regret trajectories are non-monotonic because a fresh downward noise spike away from a true minimum can hijack `argmin y` at any step; pooling information through `bo.recommend` (cobalt curve and pale-ice IQR band) consistently outperforms raw `argmin y` (crimson dashed curve and peach IQR band).
 # - **Figure 7.2b (`ch07_recommendation_regret`, right):** Quantifies how doubling the experimental budget from $N = 14$ to $N = 28$ across 6 seeds offsets elevated measurement scatter $\sigma_\varepsilon = 8.0$, because the GP kernel effectively averages $k$ neighboring evaluations within one correlation radius to reduce local estimation error as $\sigma_\varepsilon / \sqrt{k}$.
@@ -407,7 +407,7 @@ show_figure(fig, "ch07_recommendation_regret")
 # ### Key Takeaways
 # 1. **Separate epistemic uncertainty $\sigma_n(\mathbf{x})$ from aleatoric measurement scatter $\sigma_\varepsilon$:** Acquisition functions evaluate latent uncertainty $\sigma_n(\mathbf{x})$ (`include_noise=False`), whereas predictive validation intervals against raw measurements require $\sqrt{\sigma_n^2(\mathbf{x}) + \sigma_\varepsilon^2}$ (`include_noise=True`).
 # 2. **Mitigate the winner's curse with denoised incumbents:** Replacing $y_{\min} = \min_i y_i$ by $\hat{f}_{\min} = \min_i \mu_n(\mathbf{x}_i)$ (`acq.noisy_ei_incumbent`) prevents lucky downward outliers from suppressing exploration and local refinement around genuine minima.
-# 3. **Always report the posterior-mean minimiser (`bo.recommend`):** Once the experimental budget terminates, reporting $\arg\min_{\mathbf{x}_i \in \mathcal{D}_N} \mu_N(\mathbf{x}_i)$ averages out measurement noise across neighboring observations and markedly lowers true physical regret relative to reporting `argmin y`.
+# 3. **Always report the posterior-mean minimizer (`bo.recommend`):** Once the experimental budget terminates, reporting $\arg\min_{\mathbf{x}_i \in \mathcal{D}_N} \mu_N(\mathbf{x}_i)$ averages out measurement noise across neighboring observations and markedly lowers true physical regret relative to reporting `argmin y`.
 #
 # ### Self-Check Questions
 #

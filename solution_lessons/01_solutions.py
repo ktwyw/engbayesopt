@@ -64,7 +64,7 @@ exact_cov = gp_cov.predict(xs50, full_cov=True)["cov"]
 
 mc_rows = []
 errs_inf = []
-for m_draws in (200, 1000, 5000):
+for m_draws in (250, 1000, 4000):
     rep_max, rep_frob = [], []
     for rep in range(10):
         draws = gp_cov.sample(xs50, n=m_draws, rng=R(100 * rep + m_draws))
@@ -79,10 +79,10 @@ for m_draws in (200, 1000, 5000):
 table(mc_rows, ["Posterior draws M", "Mean max |Sigma_hat - Sigma*|", "Mean Frobenius err", "Max err * sqrt(M)"], fmt="%.5f")
 
 assert errs_inf[2] < errs_inf[1] < errs_inf[0], f"Mean empirical covariance error must decrease with M: {errs_inf}"
-assert errs_inf[2] < 0.005, f"At M = 5000, mean max covariance error should be < 0.005, got {errs_inf[2]}"
+assert errs_inf[2] < 0.005, f"At M = 4000, mean max covariance error should be < 0.005, got {errs_inf[2]}"
 
 # %% [markdown]
-# **Interpretation:** Because `gp.GP.sample` generates realizations via $\boldsymbol{\mu}_{\ast} + \mathbf{L}_{\ast}\mathbf{z}$ where $\mathbf{L}_{\ast}\mathbf{L}_{\ast}^{\top} = \boldsymbol{\Sigma}_{\ast} + 10^{-9}\mathbf{I}$, the Wishart sampling fluctuation of $\widehat{\boldsymbol{\Sigma}}_M$ scales proportionally to $M^{-1/2}$. Quadrupling $M$ from $250 \to 1000 \to 4000$ roughly halves both the maximum elementwise error and the Frobenius norm at each step, keeping $\sqrt{M}\lVert \widehat{\boldsymbol{\Sigma}}_M - \boldsymbol{\Sigma}_{\ast} \rVert_{\infty}$ O(1).
+# **Interpretation:** Because `gp.GP.sample` generates realizations via $\boldsymbol{\mu}_{\ast} + \mathbf{L}_{\ast}\mathbf{z}$ where $\mathbf{L}_{\ast}\mathbf{L}_{\ast}^{\top} = \boldsymbol{\Sigma}_{\ast} + 10^{-9}\mathbf{I}$, the Wishart sampling fluctuation of $\widehat{\boldsymbol{\Sigma}}_M$ scales proportionally to $M^{-1/2}$. Quadrupling $M$ from $250 \to 1000 \to 4000$ roughly halves both the maximum elementwise error and the Frobenius norm at each step, keeping $\sqrt{M}\lVert \widehat{\boldsymbol{\Sigma}}_M - \boldsymbol{\Sigma}_{\ast} \rVert_{\infty}$ $\mathcal{O}(1)$ ( $\approx 0.17$ to $0.18$ ).
 
 # %% [markdown]
 # ## Exercise 3

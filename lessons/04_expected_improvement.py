@@ -60,7 +60,7 @@
 # ### Companion Acquisitions and Noisy Incumbents
 #
 # - **Probability of Improvement (Kushner 1964):** $\operatorname{PI}(\mathbf{x}) = \mathbb{P}(Y(\mathbf{x}) \le f_{\min} - \xi) = \Phi(z(\mathbf{x}))$, which weighs any infinitesimal improvement equally and therefore favors greedy local queries unless $\xi > 0$.
-# - **Lower Confidence Bound (Cox and John 1997; Srinivas et al. 2010):** Minimizes the optimistic lower envelope $\operatorname{LCB}(\mathbf{x}) = \mu(\mathbf{x}) - \kappa \sigma(\mathbf{x})$ (equivalently maximizing $-\operatorname{LCB}$ ), where $\kappa = \sqrt{\beta_t} \ge 0$ with theoretical finite-domain schedule $\beta_t = 2\log(\lvert \mathcal{D}\rvert t^2 \pi^2 / (6\delta))$.
+# - **Lower Confidence Bound (Cox and John 1997; Srinivas et al. 2010):** Minimizes the optimistic lower envelope $\operatorname{LCB}(\mathbf{x}) = \mu(\mathbf{x}) - \kappa \sigma(\mathbf{x})$ (equivalently maximizing ${-\operatorname{LCB}}$ ), where $\kappa = \sqrt{\beta_t} \ge 0$ with theoretical finite-domain schedule $\beta_t = 2\log(\lvert \mathcal{D}\rvert t^2 \pi^2 / (6\delta))$.
 # - **Noisy Incumbent Correction:** Under additive observation noise $y_i = f(\mathbf{x}_i) + \varepsilon_i$, the raw minimum $\min_i y_i$ suffers downward **winner's-curse bias** (selecting the luckiest negative noise realization). Replacing $f_{\min}$ with $f_{\min}^{\mathrm{noisy}} = \min_{1 \le i \le n} \mu(\mathbf{x}_i)$ anchors improvement to the best denoised posterior estimate.
 #
 # | Symbol | Meaning | Dimensions / Units |
@@ -84,7 +84,7 @@ from engbayesopt import special as sf
 # %% [markdown]
 # ## 3. Inside the Algorithm: Step-by-Step Verification and Numerical Watch-Outs
 #
-# Before calling `engbayesopt.acquisition`, we verify our closed-form Expected Improvement formula from scratch in pure NumPy against two independent deterministic quadrature rules—64-node Gauss-Legendre quadrature and composite Simpson's rule—integrating $\int_{-\infty}^{\tau} (\tau - y) p(y) \mathrm{d}y$ across multiple $(\mu, \sigma, f_{\min}, \xi)$ regimes. Notice that integrating exactly up to the kink $y = \tau$ (rather than integrating $\max(\tau - y, 0)$ across the non-smooth corner) gives spectral accuracy for Gauss-Legendre and fourth-order accuracy $\mathcal{O}(h^4)$ for Simpson's rule. We also verify the $\nabla z$-free gradient formula against central finite differences on a fitted GP.
+# Before calling `engbayesopt.acquisition`, we verify our closed-form Expected Improvement formula from scratch in pure NumPy against two independent deterministic quadrature rules—64-node Gauss-Legendre quadrature and composite Simpson's rule—integrating $\int_{-\infty}^{\tau} (\tau - y) p(y) \mathrm{d}y$ across multiple $(\mu, \sigma, f_{\min}, \xi)$ regimes. Notice that integrating exactly up to the kink $y = \tau$ (rather than integrating $\max(\tau - y, 0)$ across the non-smooth corner) gives spectral accuracy for Gauss-Legendre and fourth-order accuracy $\mathcal{O}(h^4)$ for Simpson's rule. We also verify the simplified gradient formula (free of $\nabla z$ terms) against central finite differences on a fitted GP.
 
 # %%
 def ei_closed_np(mu: float, sigma: float, f_min: float, xi: float = 0.0) -> float:
@@ -111,7 +111,7 @@ def ei_quadrature_gl(mu: float, sigma: float, f_min: float, xi: float = 0.0, n_n
     return float(np.sum(w_pts * (tau - y_pts) * pdf))
 
 
-def ei_quadrature_simpson(mu: float, sigma: float, f_min: float, xi: float = 0.0, n_panels: int = 2000) -> float:
+def ei_quadrature_simpson(mu: float, sigma: float, f_min: float, xi: float = 0.0, n_panels: int = 4000) -> float:
     """Composite Simpson's 1/3 rule on [mu - 12 sigma, tau] with even n_panels."""
     tau = f_min - xi
     lo = mu - 12.0 * sigma
@@ -142,7 +142,7 @@ for label, mu_c, sd_c, best_c, xi_c in quad_cases:
     err_gl = abs(val_cf - val_gl)
     err_sp = abs(val_cf - val_sp)
     assert err_gl < 1e-13, f"Gauss-Legendre mismatch on {label}: {err_gl}"
-    assert err_sp < 1e-11, f"Simpson mismatch on {label}: {err_sp}"
+    assert err_sp < 1e-12, f"Simpson mismatch on {label}: {err_sp}"
     quad_rows.append((label, val_cf, err_gl, err_sp))
 
 table(quad_rows, ["Regime", "Closed-form EI", "|CF - Gauss-Legendre|", "|CF - Simpson|"], fmt="%.3e")
@@ -290,7 +290,7 @@ ax2.axhline(raw_best, ls="--", color=COLORS["crimson"], lw=1.2, label=rf"Raw $\m
 ax2.axhline(denoised_best, ls="-.", color=COLORS["indigo"], lw=1.3, label=rf"Denoised $\min \mu(x_i) = {denoised_best:.2f}$")
 ax2.set_xlabel(r"Design coordinate $x$ (-)")
 ax2.set_ylabel(r"Response $y$ (-)")
-ax2.set_xlim(0.0, 1.0)
+ax2.set_xlim(-0.025, 1.025)
 ax2.set_ylim(-9.5, 18.0)
 ax2.legend(loc="upper left", fontsize=7.1)
 panel_label(ax2, "(b)", x=0.80, y=0.95)
@@ -302,7 +302,7 @@ show_figure(fig, "ch04_exploration_dials_and_noise")
 #
 # - **Figure 1(a)–(b) — Three philosophies on one posterior:** In panel (a), the best observation among `[0.05, 0.30, 0.55, 0.80]` sits at $x = 0.80$ ( $f_{\min} = -4.95$, horizontal crimson dotted line). In panel (b), Probability of Improvement (indigo dashed) spikes almost on top of the incumbent ( $x = 0.802$ ), seeking a near-certain tiny gain. Lower Confidence Bound with $\kappa = 2$ (cerulean dash-dot) pushes furthest rightward into the wide boundary uncertainty ( $x = 0.888$ ). Expected Improvement (crimson solid) compromises at $x = 0.850$, weighting improvement *magnitude* against uncertainty. Notice also that all three functions vanish identically at the three higher-cost observations where $\sigma = 0$ and $\mu > f_{\min}$.
 # - **Figure 2(a) — Margin $\xi$ as an exploration dial:** Raising $\xi$ from $0.0$ to $2.0$ lowers the effective threshold $\tau = f_{\min} - \xi$, disqualifying modest local gains near $x = 0.80$ and shifting the acquisition maximum further out into high-variance territory.
-# - **Figure 2(b) — Guarding against lucky noise outliers:** With additive noise $\sigma_n = 1.0$, one measurement dipped below the true curve at its location to $\min_i y_i = -4.56$. `acq.noisy_ei_incumbent` replaces that optimistic draw with the denoised posterior minimum $\min_i \mu(x_i) = -2.16$, closely tracking the true underlying response ( $-2.32$ ) among the sampled sites.
+# - **Figure 2(b) — Guarding against lucky noise outliers:** With additive noise $\sigma_n = 1.0$, one measurement dipped below the true curve at its location to $\min_i y_i = -4.56$. `acq.noisy_ei_incumbent` replaces that optimistic draw with the denoised posterior minimum $\min_i \mu(x_i) = -2.16$, closely tracking the true underlying response ( $f = -2.32$ ) among the sampled sites.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions

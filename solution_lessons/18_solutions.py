@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Solutions · 18 — Comparing Optimisers Fairly
+# # Solutions · 18 — Comparing Optimizers Fairly
 #
 # Worked quantitative solutions to the three exercises in [Chapter 18](../notebooks/18_comparing_optimisers_fairly.ipynb), with self-verifying numerical assertions, exact non-parametric hypothesis tests, and the two-panel data-profile figure `sol18_data_profiles`.
 
@@ -95,7 +95,7 @@ assert np.median(reg_ei_paired) < np.median(reg_lcb_unpaired)
 assert float(w_paired.pvalue) < 0.05 and float(u_unpaired.pvalue) < 0.05
 
 # %% [markdown]
-# At $B = 26$ evaluations on `branin`, `BO-EI` achieves substantially lower median simple regret than over-exploratory `BO-LCB` with $\beta = 4.5$ under both shared initial designs (paired protocol) and independent initial designs (unpaired protocol), with both one-sided non-parametric tests rejecting equivalence below $\alpha = 0.05$. Because an 8-seed exact Wilcoxon signed-rank test has discrete permutation resolution $2^{-8} = 0.00391$, two-sample rank permutation across $\binom{16}{8} = 12870$ orderings can resolve smaller tail $p$-values when separation is large, whereas pairing eliminates shared `X0` variance when comparing closely matched acquisition policies.
+# At $B = 26$ evaluations on `branin`, `BO-EI` achieves substantially lower median simple regret (`0.04464`, worst `0.09910`) than over-exploratory `BO-LCB` with $\beta = 4.5$ under both shared initial designs (`0.29900` median, `W+ = 0.0`, one-sided `p = 0.00391`, median paired difference `0.24407`) and independent initial designs (`0.27458` median, `U = 0.0`, one-sided `p = 0.00008`). Because an 8-seed exact Wilcoxon signed-rank test has discrete permutation resolution $2^{-8} = 0.00391$, two-sample rank permutation across $\binom{16}{8} = 12870$ orderings can resolve smaller tail $p$ values when separation is large, whereas pairing eliminates shared `X0` variance when comparing closely matched acquisition policies.
 
 # %% [markdown]
 # ## Exercise 2
@@ -132,7 +132,7 @@ cma_h3_row = [r for r in ex2_rows if r[0] == "hartmann3" and r[1] == "CMA-ES"][0
 assert cma_h3_row[3] < cma_h3_row[2], "CMA-ES improves substantially between 25 and 55 evaluations"
 
 # %% [markdown]
-# Extending the budget from $B = 25$ to $B = 55$ shifts relative gains strongly across algorithm families. On `branin`, `BO-EI` cuts median regret from `0.01658` to `0.00003` (`506.84x` reduction factor), while on `hartmann3` it drops from `0.03840` to `0.00012` (`316.92x`). Piecewise-constant `Forest-BO` gains `11.58x` on `hartmann3` (`0.59630` to `0.05150`) and `2.77x` on `branin` (`1.08000` to `0.38964`); `CMA-ES` roughly halves its regret as covariance adaptation warms up (`1.53163` to `0.70771`, or `2.16x`, on `branin`; `0.24016` to `0.11460`, or `2.10x`, on `hartmann3`), whereas `Random Search` improves `2.68x` on `branin` (`1.24297` to `0.46315`) and makes zero median progress between evaluations 25 and 55 on `hartmann3` (`0.24832` to `0.24832`, factor `1.00x`).
+# Extending the budget from $B = 25$ to $B = 55$ shifts relative gains strongly across algorithm families. On `branin`, `BO-EI` cuts median regret from `0.01658` to `0.00003` (`549.44x` reduction factor), while on `hartmann3` it drops from `0.03848` to `0.00012` (`331.48x`). Piecewise-constant `Forest-BO` gains `11.58x` on `hartmann3` (`0.59630` to `0.05150`) and `2.77x` on `branin` (`1.08000` to `0.38964`); `CMA-ES` accelerates sharply once covariance adaptation warms up (`2.00276` to `0.11172`, or `17.93x`, on `branin`; `1.08976` to `0.14082`, or `7.74x`, on `hartmann3`), whereas `Random Search` improves `2.68x` on `branin` (`1.24297` to `0.46315`) and makes zero median progress between evaluations 25 and 55 on `hartmann3` (`0.24832` to `0.24832`, factor `1.00x`).
 
 # %% [markdown]
 # ## Exercise 3
@@ -195,7 +195,7 @@ table(ex3_summary, ["method (B = 30, 6 instances)", "solved @ 1e-1", "solved @ 1
 assert ex3_summary[1][2] >= ex3_summary[3][2] and ex3_summary[1][3] < ex3_summary[3][3], "GP-BO achieves lower regret than Forest-BO"
 assert ex3_summary[1][2] > ex3_summary[4][2], "GP-BO solves substantially more instances to 1e-2 than Random Search"
 
-fig, axes = figure(1, 2, width=10.2, height=3.6)
+fig, axes = figure(1, 2, width=7.2, height=3.1)
 cols_ex3 = palette(5)
 lstyles_ex3 = ("-", "--", "-.", ":", "-")
 for idx_t, (tau_val, tau_lbl) in enumerate(((1e-1, "10^{-1}"), (1e-2, "10^{-2}"))):
@@ -204,12 +204,12 @@ for idx_t, (tau_val, tau_lbl) in enumerate(((1e-1, "10^{-1}"), (1e-2, "10^{-2}")
         ax.step(kap_ex3, prof_ex3[tau_val][mn], where="post", color=col, ls=ls, lw=1.7, label=mn)
     ax.set_xlim(0.5, 12.0)
     ax.set_ylim(-0.03, 1.05)
-    ax.set_xlabel("Simplex-equivalent budget $\\kappa = t / (d_p + 1)$ [-]")
-    ax.set_ylabel(f"Data profile $d_a(\\kappa; \\tau = {tau_lbl})$ [-]")
-    ax.legend(loc="lower right", fontsize=7.6)
-    panel_label(ax, "(a)" if idx_t == 0 else "(b)", x=0.03, y=0.95)
+    ax.set_xlabel("Simplex budget $\\kappa = t / (d_p + 1)$ [-]")
+    ax.set_ylabel(f"Data profile $d_a(\\kappa; {tau_lbl})$ [-]")
+    ax.legend(loc="lower right", fontsize=7.1)
+    panel_label(ax, "(a)" if idx_t == 0 else "(b)", x=0.04, y=0.95)
 
 show_figure(fig, "sol18_data_profiles")
 
 # %% [markdown]
-# Across the six `(problem, seed)` instances at $B = 30$, Figure `sol18_data_profiles` shows how initial-design allocation shapes convergence speed. At $\tau = 10^{-1}$ (panel **(a)**), all three `BO-EI` allocations (`n_init = 3, 8, 15`) reach a `1.0000` solved fraction (`6/6`), `Forest-BO` solves `0.5000`, and `Random Search` solves `0.0000`. At $\tau = 10^{-2}$ (panel **(b)**), the balanced `BO-EI (n_init=8)` allocation solves `1.0000` (`6/6`, pooled median final regret `0.0011`), outperforming both tiny initial designs (`n_init=3`, solved `0.6667`, median `0.0047`) and over-large initial designs (`n_init=15`, which leaves only 15 sequential steps and solves `0.6667`, median `0.0085`), while neither `Forest-BO` (`0.0000`, median `0.1060`) nor `Random Search` (`0.0000`, median `0.4662`) reaches $10^{-2}$ within 30 evaluations.
+# Across the six `(problem, seed)` instances at $B = 30$, Figure `sol18_data_profiles` shows how initial-design allocation shapes convergence speed. At $\tau = 10^{-1}$ (panel **(a)**), all three `BO-EI` allocations (`n_init = 3, 8, 15`) reach a `1.0000` solved fraction (`6/6`), `Forest-BO` solves `0.5000`, and `Random Search` solves `0.0000`. At $\tau = 10^{-2}$ (panel **(b)**), the balanced `BO-EI (n_init=8)` allocation solves `1.0000` (`6/6`, pooled median final regret `0.0012`), outperforming both tiny initial designs (`n_init=3`, solved `0.6667`, median `0.0072`) and over-large initial designs (`n_init=15`, which leaves only 15 sequential steps and solves `0.6667`, median `0.0083`), while neither `Forest-BO` (`0.0000`, median `0.1060`) nor `Random Search` (`0.0000`, median `0.4662`) reaches $10^{-2}$ within 30 evaluations.

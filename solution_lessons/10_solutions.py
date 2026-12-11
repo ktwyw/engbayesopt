@@ -2,14 +2,14 @@
 # # Solutions · 10 — Batch and Parallel Evaluations
 #
 # **Companion Chapter:** [Chapter 10](../notebooks/10_batch_and_parallel_evaluations.ipynb)  
-# **Scope:** Quantitative solutions for Exercises 1--3 with self-verifying assertions and publication visuals.
+# **Scope:** Quantitative solutions for Exercises 1–3 with self-verifying assertions and publication visuals.
 #
 # ---
 #
 # ## Exercise 1: Price of Parallelism on 3-D Hartmann
 #
 # ### Mathematical Strategy
-# At a fixed evaluation budget $N = n_{\text{init}} + R_q q = 24$ [with $n_{\text{init}} = 8$ and $R_q = 16 / q$], increasing the synchronous batch size $q \in \{2, 4, 8\}$ reduces the number of sequential posterior feedback updates from $R_2 = 8$ down to $R_8 = 2$. Each point inside round $r$ must be chosen using only the $8 + (r - 1)q$ observations completed prior to round $r$. We measure the resulting information price of parallelism across 3 independent random seeds (`R(100)` through `R(102)`) using `refit_every=4`.
+# At a fixed evaluation budget $N = n_{\text{init}} + R_q q = 24$ (with $n_{\text{init}} = 8$ and $R_q = 16 / q$ rounds), increasing the synchronous batch size $q \in \{2, 4, 8\}$ reduces the number of sequential posterior feedback updates from $R_2 = 8$ down to $R_8 = 2$. Each point inside round $r$ must be chosen using only the $8 + (r - 1)q$ observations completed prior to round $r$. We measure the resulting information price of parallelism across 3 independent random seeds (`R(100)` through `R(102)`) using `refit_every=4`.
 
 # %%
 from engbayesopt import acquisition as acq, bayesopt as bo, benchmarks as bm, gp, kernels as kn
@@ -41,7 +41,7 @@ assert ex1_rows[0][3] < 0.05
 
 # %% [markdown]
 # ### Interpretation of Exercise 1
-# Across the 3 seeds at fixed 24 evaluations, two-worker batching [$q = 2$, 8 feedback rounds] reaches a markedly smaller median simple regret than four-worker [$q = 4$, 4 rounds] and eight-worker [$q = 8$, only 2 feedback rounds] synchronous batching, confirming the monotonic information cost of delaying GP conditioning updates.
+# Across the 3 seeds at fixed 24 evaluations, two-worker batching (with $q = 2$ and 8 feedback rounds) reaches a markedly smaller median simple regret than four-worker (with $q = 4$ and 4 rounds) and eight-worker (with $q = 8$ and only 2 feedback rounds) synchronous batching, confirming the monotonic information cost of delaying GP conditioning updates.
 #
 # ---
 #
@@ -117,11 +117,11 @@ assert ex2_stats["max"]["med"] > 3.0 * ex2_stats["mean"]["med"]
 
 # %% [markdown]
 # ### Interpretation of Exercise 2
-# Across the 8 seeds (`R(200)`--`R(207)`), median final simple regret increases monotonically across the three lies: optimistic `min` achieves the lowest median regret $(0.0788)$, followed by Kriging Believer `mean` $(0.1232)$, while pessimistic `max` incurs substantially higher median regret $(0.6003)$. Both `min` and `mean` maintain comparable within-batch minimum pairwise separation [$0.1082$ and $0.1014$ on the unit square], whereas pessimistic `max` erects tall artificial spikes at every pending point that more than double the mean minimum pairwise distance $(0.2344)$, over-exploring unfavorable regions of the domain at the expense of local basin refinement.
+# Across the 8 seeds (`R(200)`–`R(207)`), median final simple regret increases monotonically across the three lies: optimistic `min` achieves the lowest median regret $(0.0788)$, followed by Kriging Believer `mean` $(0.1232)$, while pessimistic `max` incurs substantially higher median regret $(0.6003)$. Both `min` and `mean` maintain comparable within-batch minimum pairwise separation (measuring $0.1082$ and $0.1014$ on the unit square), whereas pessimistic `max` erects tall artificial spikes at every pending point that more than double the mean minimum pairwise distance $(0.2344)$, over-exploring unfavorable regions of the domain at the expense of local basin refinement.
 #
 # ---
 #
-# ## Exercise 3: Joint Cholesky Monte Carlo $q$-EI and Correlation Monotonicity
+# ## Exercise 3: Joint Cholesky Monte Carlo $q\text{-EI}$ and Correlation Monotonicity
 #
 # ### Mathematical Strategy
 # For a two-point batch $\mathbf{X}_{1:2} = [x^{(1)}, x^{(2)}]^{\top}$ on 1-D Forrester, let $\mathbf{f} \sim \mathcal{N}(\boldsymbol{\mu}, \boldsymbol{\Sigma})$ be the 2-D joint GP posterior. When $x^{(2)} = x^{(1)}$, $\operatorname{Corr}(f(x^{(1)}), f(x^{(2)})) = 1$ and $\min(f_1, f_2) = f_1$ almost surely, so $\operatorname{q-EI}(\{x^{(1)}, x^{(1)}\}) = \operatorname{EI}(x^{(1)})$. As $\lvert x^{(2)} - x^{(1)} \rvert$ exceeds the GP lengthscale $\ell$, posterior correlation decays toward zero and $\operatorname{q-EI}(\{x^{(1)}, x^{(2)}\})$ rises smoothly toward (while remaining bounded above by) $\operatorname{EI}(x^{(1)}) + \operatorname{EI}(x^{(2)})$.
@@ -178,7 +178,7 @@ axes[1].axhline(ei_anchor, color=COLORS["indigo"], ls=":", lw=1.3, label=r"Singl
 axes[1].axvline(x_anchor, color="#666666", ls="--", lw=0.9)
 axes[1].set_xlabel(r"Second batch coordinate $x_2$")
 axes[1].set_ylabel("Expected Improvement (Forrester units)")
-axes[1].set_title(f"Ex. 3: Two-Point q-EI Sweep (x1 = {x_anchor:.2f})")
+axes[1].set_title(rf"Ex. 3: Two-Point q-EI Sweep ($x_1 = {x_anchor:.2f}$)")
 axes[1].legend(loc="upper left", fontsize=7.6)
 panel_label(axes[1], "(b)", x=0.96, y=0.95, ha="right")
 
@@ -190,4 +190,4 @@ print(
 
 # %% [markdown]
 # ### Interpretation of Exercise 3
-# Panel **(a)** summarizes the 24-evaluation Hartmann-3 trajectories from Exercise 1, while Panel **(b)** directly visualizes submodular information redundancy in $q$-EI: when $x_2$ passes through the anchor $x_1$ (vertical dashed line), the joint $\operatorname{q-EI}(\{x_1, x_2\})$ curve dips cleanly onto the single-point horizontal dotted baseline $\operatorname{EI}(x_1)$ despite the additive upper bound $\operatorname{EI}(x_1) + \operatorname{EI}(x_2)$ reaching $2\operatorname{EI}(x_1)$ there. Only when $x_2$ moves into a distinct uncorrelated region $(x_2 \approx 0.17)$ does $\operatorname{q-EI}$ approach the additive sum.
+# Panel **(a)** summarizes the 24-evaluation Hartmann-3 trajectories from Exercise 1, while Panel **(b)** directly visualizes submodular information redundancy in $q\text{-EI}$: when $x_2$ passes through the anchor $x_1$ (vertical dashed line), the joint $\operatorname{q-EI}(\{x_1, x_2\})$ curve dips cleanly onto the single-point horizontal dotted baseline $\operatorname{EI}(x_1)$ despite the additive upper bound $\operatorname{EI}(x_1) + \operatorname{EI}(x_2)$ reaching $2\operatorname{EI}(x_1)$ there. Only when $x_2$ moves into a distinct uncorrelated region $(x_2 \approx 0.17)$ does $\operatorname{q-EI}$ approach the additive sum.

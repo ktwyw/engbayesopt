@@ -143,7 +143,7 @@ print(f"Clustered 14-pt RBF matrix: min raw eigenvalue = {min_eig_raw:.2e}; cond
 # ### Numerical Watch-Outs
 #
 # 1. **Never form `np.linalg.inv(K_y)` explicitly:** Explicit inversion requires roughly $3\times$ as many floating-point operations as Cholesky factorization ( $\frac{1}{3}n^3$ flops), destroys exact symmetry under round-off, and amplifies backward error when $\kappa(\mathbf{K}_y)$ approaches $10^{10}$ to $10^{12}$ late in a Bayesian optimization run where iterates cluster around $x^{\ast}$. Moreover, writing $\sigma^2(\mathbf{x}_{\ast}) = k(\mathbf{x}_{\ast}, \mathbf{x}_{\ast}) - \sum_i V_{i\ast}^2$ guarantees structurally that the subtracted quadratic form $\lVert \mathbf{v}_{\ast} \rVert_2^2$ is non-negative.
-# 2. **Role of diagonal jitter $\eta = 10^{-12}$:** Smooth infinitely differentiable kernels like RBF produce exponentially decaying eigenvalues when points lie within $10^{-3}\ell$ of one another. In IEEE-754 double precision ( $\epsilon_{\mathrm{mach}} \approx 2.2 \times 10^{-16}$ ), tiny positive eigenvalues round to $-10^{-17}$, raising `LinAlgError` in `np.linalg.cholesky`. Adding $\eta = 10^{-12}$ shifts the spectrum above floating-point noise without noticeably perturbing function values.
+# 2. **Role of diagonal jitter $\eta = 10^{-12}$:** Smooth infinitely differentiable kernels like RBF produce exponentially decaying eigenvalues when points lie within $10^{-3}\ell$ of one another. In IEEE-754 double precision ( $\epsilon_{\mathrm{mach}} \approx 2.2 \times 10^{-16}$ ), tiny positive eigenvalues round to ${-10^{-17}}$, raising `LinAlgError` in `np.linalg.cholesky`. Adding $\eta = 10^{-12}$ shifts the spectrum above floating-point noise without noticeably perturbing function values.
 # 3. **Latent vs. observation standard deviation:** External packages differ in default convention: `engbayesopt.gp.GP.predict(X_new, include_noise=False)` returns the uncertainty $\sigma(\mathbf{x}_{\ast})$ of the *latent underlying response* $f(\mathbf{x}_{\ast})$ (which acquisition functions require), whereas `scikit-learn`'s `predict(X_new, return_std=True)` includes the additive white-noise variance $\sigma_n^2$, matching `include_noise=True`.
 
 # %% [markdown]
@@ -169,14 +169,21 @@ sk_std_diff = float(np.max(np.abs(sk_std - lib_noisy["std"])))
 assert sk_mean_diff < 1e-9, f"Mismatch vs scikit-learn mean: {sk_mean_diff}"
 assert sk_std_diff < 1e-9, f"Mismatch vs scikit-learn noisy std: {sk_std_diff}"
 
+# Warm up BLAS Cholesky and triangular-solve kernels at max benchmark size so cold allocation does not inflate timings
+X_warm = R(99).random((600, 2))
+L_warm = np.linalg.cholesky(kn.RBF([0.3, 0.3])(X_warm, X_warm) + 1e-4 * np.eye(len(X_warm)))
+_ = np.linalg.solve(L_warm.T, np.linalg.solve(L_warm, X_warm[:, 0]))
+
 timing_rows = []
 for n_pts in (50, 200, 600):
     X_bench = R(3).random((n_pts, 2))
     y_bench = np.sin(3.0 * X_bench[:, 0]) + X_bench[:, 1]
-    t0 = time.perf_counter()
-    gp.GP(kn.RBF([0.3, 0.3]), noise=1e-4, fit_noise=False).fit(X_bench, y_bench, optimize=False).predict(X_bench[:10])
-    dt_ms = 1e3 * (time.perf_counter() - t0)
-    timing_rows.append((n_pts, n_pts * n_pts * 8 / 1024.0, dt_ms))
+    runs_ms = []
+    for _ in range(3):
+        t0 = time.perf_counter()
+        gp.GP(kn.RBF([0.3, 0.3]), noise=1e-4, fit_noise=False).fit(X_bench, y_bench, optimize=False).predict(X_bench[:10])
+        runs_ms.append(1e3 * (time.perf_counter() - t0))
+    timing_rows.append((n_pts, n_pts * n_pts * 8 / 1024.0, float(np.median(runs_ms))))
 
 print(f"Agreement with scikit-learn: max |mean diff| = {sk_mean_diff:.2e}, max |std diff| = {sk_std_diff:.2e}")
 table(timing_rows, ["Training size n", "Gram matrix memory (KiB)", "Cholesky fit + predict (ms)"], fmt="%.3f")
@@ -292,7 +299,7 @@ show_figure(fig, "ch01_noise_regularization")
 #
 # - **Conditioning is Cholesky linear algebra:** Factoring $\mathbf{K}_y = \mathbf{L}\mathbf{L}^{\top}$ once reduces posterior prediction at arbitrary test sites to triangular solves ( $\boldsymbol{\alpha} = \mathbf{L}^{-\top}\mathbf{L}^{-1}\mathbf{r}$ and $\mathbf{L}\mathbf{V} = \mathbf{K}_{\ast}$ ), avoiding `np.linalg.inv` and preserving positive semidefiniteness.
 # - **Variance depends on geometry, not directly on $\mathbf{y}$:** For fixed kernel hyperparameters $(\ell, \sigma_f^2, \sigma_n^2)$, the posterior variance $\sigma^2(\mathbf{x}_{\ast}) = k(\mathbf{x}_{\ast}, \mathbf{x}_{\ast}) - \lVert \mathbf{L}^{-1}\mathbf{k}_{\ast} \rVert_2^2$ depends solely on the input locations $\mathbf{X}$, though $\mathbf{y}$ enters indirectly once hyperparameters are fitted in Chapter 03.
-# - **Cubic scaling fits expensive-experiment budgets:** The $\mathcal{O}(n^3)$ Cholesky solve takes single-digit milliseconds at $n = 200$ and a few tens of milliseconds at $n = 600$, making GP refits negligible next to minutes-to-hours physical or CFD experiments.
+# - **Cubic scaling fits expensive-experiment budgets:** The $\mathcal{O}(n^3)$ Cholesky solve takes single-digit milliseconds at $n = 200$ and under $0.1\ \mathrm{s}$ at $n = 600$, making GP refits negligible next to minutes-to-hours physical or CFD experiments.
 #
 # ### Self-Check Questions
 #

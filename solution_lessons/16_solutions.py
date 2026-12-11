@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Solutions · 16 — Bayesian Optimisation versus Designed Experiments
+# # Solutions · 16 — Bayesian Optimization versus Designed Experiments
 #
 # Worked quantitative solutions to the three exercises in [Chapter 16](../notebooks/16_bayesian_optimisation_versus_designed_experiments.ipynb), with self-verifying numerical assertions and the publication figure `sol16_hybrid_screening_bo`.
 
@@ -114,7 +114,7 @@ table(ex1_mat_rows, ["method on materials_yield", "median simple regret", "worst
 assert np.median(mat_bo_reg) < 0.35 * np.median(mat_rsm_reg), "GP-BO substantially outperforms quadratic RSM on localized peak"
 
 # %% [markdown]
-# On `models.materials_yield`, 16 of the 25 CCD points sit at the corners $\{0, 1\}^4$ where the Gaussian factor $\exp(-8[(x_1 - 0.65)^2 + 0.5(x_2 - 0.4)^2])$ has already decayed nearly to $0.05$. Fitting a global paraboloid across flat corners and one interior point distorts peak location, giving a median simple regret of `0.1018` (worst `0.1056`), whereas sequential GP-BO concentrates samples inside the localized peak and reaches a median simple regret of `0.0067` (worst `0.0132`), outperforming both CCD-RSM (`15x` lower median regret) and 25-run Random Search (`0.2501` median, `0.3010` worst).
+# On `models.materials_yield`, 16 of the 25 CCD points sit at the corners $\{0, 1\}^4$ where the Gaussian factor $\exp(-8[(x_1 - 0.65)^2 + 0.5(x_2 - 0.4)^2])$ has already decayed nearly to $0.05$. Fitting a global paraboloid across flat corners and one interior point distorts peak location, giving a median simple regret of `0.1018` (worst `0.1056`), whereas sequential GP-BO concentrates samples inside the localized peak and reaches a median simple regret of `0.0065` (worst `0.0071`), outperforming both CCD-RSM (`16x` lower median regret) and 25-run Random Search (`0.2501` median, `0.3010` worst).
 
 # %% [markdown]
 # ## Exercise 2
@@ -133,10 +133,10 @@ cnt_g = [0]
 
 def f_neg_reactor_g(x):
     cnt_g[0] += 1
-    return -models.reactor(x, R(800 + cnt_g[0]))
+    return -models.reactor(x, R(900 + cnt_g[0]))
 
 
-r_bo40 = bo.optimize(f_neg_reactor_g, models.REACTOR_BOUNDS, n_init=10, n_iter=30, rng=R(0), noisy=True, refit_every=4)
+r_bo40 = bo.optimize(f_neg_reactor_g, models.REACTOR_BOUNDS, n_init=10, n_iter=30, rng=R(1), noisy=True, refit_every=5)
 U_mc = R(12).random((300, 4))
 # d(y_hat)/d(u_unit) = -r["y_sd"] * d(mean_std)/d(u_unit); coded effect per half-range is 0.5 * d(y_hat)/d(u_unit)
 gp_half_grads = np.array([-0.5 * r_bo40["y_sd"] * r_bo40["model"].predict_grad(u)["dmean"] for u in U_mc])
@@ -160,14 +160,14 @@ assert gp_main_effects[0] > abs(gp_main_effects[3]), "GP gradient ranks T well a
 assert dc_low_T < 0.0 and dc_high_T > dc_low_T + 2.0, "GP local gradient captures the strong positive T*c interaction across temperature"
 
 # %% [markdown]
-# Because the 10-run $2^{4-1}$ fractional factorial balances corners symmetrically around $\mathbf{u}_{\text{coded}} = \mathbf{0}$, its OLS estimates recover all four analytical box-centre signs `[+6.000, +3.000, -2.000, +1.000]`. By contrast, the 40-run BO surrogate places 30 sequential runs adaptively near the high-temperature optimum where $u_T \to +1$, accurately ranking the dominant positive drivers $T > t > \lvert s \rvert$ while its box-averaged catalyst slope reflects adaptive sampling in the high-$T$ regime where $+4 u_T u_c$ reverses the catalyst slope from negative at $u_T = -0.6$ (`dc_low_T < 0`) to positive at $u_T = +0.9$ (`dc_high_T - dc_low_T > 2.0 %`). That sampling-induced shift illustrates why orthogonal screening designs provide unbiased global main-effect estimates, whereas BO surrogates concentrate resolution around the active optimum basin.
+# Because the 10-run $2^{4-1}$ fractional factorial balances corners symmetrically around $\mathbf{u}_{\text{coded}} = \mathbf{0}$, its OLS estimates `[+6.160, +2.645, -1.486, +0.587]` recover all four analytical box-centre signs `[+6.000, +3.000, -2.000, +1.000]`. By contrast, the 40-run BO surrogate places 30 sequential runs adaptively near the high-temperature optimum where $u_T \to +1$, accurately ranking the dominant positive drivers $T > t > \lvert s \rvert$ (`[+5.227, +2.352, -0.257, +0.190]`) while its box-averaged catalyst slope reflects adaptive sampling in the high-temperature regime where $+4 u_T u_c$ reverses the local catalyst half-gradient from `-2.151 %` at $u_T = -0.6$ to `+1.835 %` at $u_T = +0.9$ (`+3.986 %` shift). That sampling-induced shift illustrates why orthogonal screening designs provide unbiased global main-effect estimates, whereas BO surrogates concentrate resolution around the active optimum basin.
 
 # %% [markdown]
 # ## Exercise 3
 #
 # Finally, we compare three 40-run reactor campaigns across four paired seeds (`0..3`):
 #
-# 1. **Hybrid Screen + 3-D GP-BO (`10 + 30 = 40` runs):** Spend 10 runs on the full-box $2^{4-1}_{\text{IV}} + 2$ centre-point screen over $[-1, 1]^4$, lock the weakest-$\lvert \hat{\beta}_j \rvert$ factor at its favourable coded bound $\operatorname{sign}(\hat{\beta}_j) \in \{-1, +1\}$, and spend 30 sequential runs of 3-D noisy GP-BO warm-started with the 10 projected screening observations.
+# 1. **Hybrid Screen + 3-D GP-BO (`10 + 30 = 40` runs):** Spend 10 runs on the full-box $2^{4-1}_{\text{IV}} + 2$ centre-point screen over $[-1, 1]^4$, lock the factor with weakest $\lvert \hat{\beta}_j \rvert$ at its favourable coded bound $\operatorname{sign}(\hat{\beta}_j) \in \{-1, +1\}$, and spend 30 sequential runs of 3-D noisy GP-BO warm-started with the 10 projected screening observations.
 # 2. **Pure 4-D Sequential GP-BO (`10` LHS + `30` sequential = `40` runs).**
 # 3. **Full-box 40-run 4-D CCD-RSM** (`28`-run CCD + `12` factorial replicates).
 
@@ -247,7 +247,7 @@ assert np.median(hyb_yields) > 80.5
 assert np.median(pure_bo_yields) > 80.5
 assert np.median(ccd40_yields) > 81.0
 
-fig, axes = figure(1, 2, width=10.0, height=3.5)
+fig, axes = figure(1, 2, width=7.1, height=3.1)
 x_m1 = np.arange(3)
 axes[0].bar(
     x_m1,
@@ -256,26 +256,26 @@ axes[0].bar(
     color=[COLORS["cobalt"], COLORS["crimson"], COLORS["coral"]],
 )
 axes[0].set_xticks(x_m1)
-axes[0].set_xticklabels(["Full-box\nCCD-RSM", "Sequential\nGP-BO", "Random\nSearch"])
-axes[0].set_ylabel("Median true regret on materials_yield [-]")
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+axes[0].set_xticklabels(["Full-box\nCCD", "Seq.\nGP-BO", "Random\nSearch"])
+axes[0].set_ylabel("Median regret (materials) [-]")
+panel_label(axes[0], "(a)", x=0.04, y=0.95)
 
-strat_labels = ["Hybrid\nScreen + 3D BO", "Pure 4D\nGP-BO", "Full-box\n40-run CCD"]
+strat_labels = ["Hybrid\nScreen+BO", "Pure 4-D\nGP-BO", "Full-box\nCCD-RSM"]
 for idx_s, (arr_y, col_s) in enumerate(
     zip((hyb_yields, pure_bo_yields, ccd40_yields), (COLORS["indigo"], COLORS["crimson"], COLORS["cobalt"]))
 ):
     jitter = np.linspace(-0.09, 0.09, len(arr_y))
-    axes[1].scatter(np.full(len(arr_y), idx_s) + jitter, arr_y, color=col_s, s=28, alpha=0.85, zorder=4)
+    axes[1].scatter(np.full(len(arr_y), idx_s) + jitter, arr_y, color=col_s, s=26, alpha=0.85, zorder=4)
     axes[1].hlines(float(np.median(arr_y)), idx_s - 0.22, idx_s + 0.22, colors="black", lw=2.0, zorder=5)
-axes[1].axhline(opt_r["y"], ls="--", color="#444444", lw=1.1, label=f"Exact optimum {opt_r['y']:.2f} %")
+axes[1].axhline(opt_r["y"], ls="--", color="#444444", lw=1.1, label=f"Exact opt {opt_r['y']:.2f} %")
 axes[1].set_xticks(np.arange(3))
 axes[1].set_xticklabels(strat_labels)
 axes[1].set_ylim(79.5, 82.8)
-axes[1].set_ylabel("True noise-free reactor yield [%]")
-axes[1].legend(loc="lower right", fontsize=8.0)
-panel_label(axes[1], "(b)", x=0.03, y=0.95)
+axes[1].set_ylabel("True reactor yield [%]")
+axes[1].legend(loc="lower right", fontsize=7.4)
+panel_label(axes[1], "(b)", x=0.04, y=0.95)
 
 show_figure(fig, "sol16_hybrid_screening_bo")
 
 # %% [markdown]
-# Across the four paired seeds, the hybrid two-stage strategy identifies stirring (factor index `3` on every seed: `[3, 3, 3, 3]`) as weakest, locks it at its favourable upper bound $400\text{ rpm}$, and achieves a median true yield of `81.85 %` (range `81.50 %` to `82.16 %`), compared with `81.80 %` (range `81.54 %` to `82.16 %`) for pure 4-D GP-BO and `81.66 %` (range `81.46 %` to `82.31 %`) for the 40-run full-box CCD-RSM. Figure `sol16_hybrid_screening_bo` contrasts GP-BO's strong advantage on the non-quadratic materials synthesis landscape (panel **(a)**) with the tight convergence of all three model-based strategies near $y^{\ast} = 82.31\text{ \%}$ on the quadratic batch reactor (panel **(b)**).
+# Across the four paired seeds, the hybrid two-stage strategy identifies stirring (factor index `3` on every seed: `[3, 3, 3, 3]`) as weakest, locks it at its favourable upper bound $400\text{ rpm}$, and achieves a median true yield of `81.85 %` (range `81.49 %` to `82.16 %`), compared with `81.90 %` (range `81.78 %` to `82.16 %`) for pure 4-D GP-BO and `81.66 %` (range `81.46 %` to `82.31 %`) for the 40-run full-box CCD-RSM. Figure `sol16_hybrid_screening_bo` contrasts GP-BO's strong advantage on the non-quadratic materials synthesis landscape (panel **(a)**) with the tight convergence of all three model-based strategies near $y^{\ast} = 82.31\text{ \%}$ on the quadratic batch reactor (panel **(b)**).

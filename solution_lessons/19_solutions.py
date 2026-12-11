@@ -1,5 +1,5 @@
 # %% [markdown]
-# # Solutions · 19 — Project: Optimising the Reactor with 40 Runs
+# # Solutions · 19 — Project: Optimizing the Reactor with 40 Runs
 #
 # Worked quantitative solutions to the three capstone exercises in [Chapter 19](../notebooks/19_project_optimising_the_reactor_with_40_runs.ipynb). Every experiment strictly accounts for the 12 historical pilot runs in `reactor_initial.csv` (`total_runs = 12 + n_new`), verifies results via quantitative `assert` checks, and contributes to the capstone ablation figure `sol19_capstone_ablation`.
 
@@ -131,7 +131,7 @@ assert med_true_40 >= med_true_24 - 0.15, "Additional 16 sequential trials impro
 assert med_sd_24 > med_sd_40, "Surrogate stated uncertainty is wider when only 12 new runs are available"
 
 # %% [markdown]
-# Across seeds `0..3`, increasing the sequential allocation from `12` new runs (`24` total runs) to `28` new runs (`40` total runs) raises median true noise-free yield at the denoised recommendation from `80.68 %` to `81.11 %` while tightening the surrogate's median stated latent standard deviation from `0.96 %` down to `0.57 %`. Under the tighter 24-run budget, all `4/4` seeds enclose the true yield inside `pred_mean +- 2.5 pred_sd`, confirming honest uncertainty widening when data are scarce.
+# Across seeds `0..3`, increasing the sequential allocation from `12` new runs (`24` total runs) to `28` new runs (`40` total runs) raises median true noise-free yield at the denoised recommendation from `79.27 %` to `80.91 %` while tightening the surrogate's median stated latent standard deviation from `0.81 %` down to `0.52 %`. Under the tighter 24-run budget, `3/4` seeds enclose the true yield inside `pred_mean +- 2.5 pred_sd`; the single miss on seed 0 (`true@24 = 79.10 %` versus `pred@24 = 82.49 +- 0.05 %`) occurs because historical Run 3's noisy `82.49 %` assay spike (`79.10 %` true yield) temporarily collapses the sparse 24-run GP noise estimate before additional sequential trials shrink the outlier (`81.42 +- 0.70 %` forecast versus `81.50 %` true yield at 40 runs).
 
 # %% [markdown]
 # ## Exercise 2
@@ -196,7 +196,7 @@ assert np.max(yields_3d_fixed) <= 81.31 + 1e-6, "Fixing s = 250 rpm hard-caps ac
 assert np.max(yields_4d_full) > np.max(yields_3d_fixed) and np.median(yields_4d_full) >= np.median(yields_3d_fixed) - 0.15, "Full 4-D ARD search exceeds the fixed-stirring ceiling"
 
 # %% [markdown]
-# Locking stirring speed at its midpoint $s = 250.0\text{ rpm}$ (`u_4 = 0`, where the exact 3-D sub-problem ceiling is `81.31 %`) across all `28` new sequential runs (`40` total runs) achieves a median true yield of `80.75 %` (range `78.72 %` to `81.20 %`). Keeping all four factors active under ARD Matérn $5/2$ GP-BO raises median true yield to `81.11 %` (range `79.10 %` to `81.57 %`), recovering a `+0.36 %` median yield advantage and exceeding the `81.31 %` fixed-stirring ceiling on the best seed (`81.57 %`) by exploiting $s \to 400\text{ rpm}$.
+# Locking stirring speed at its midpoint $s = 250.0\text{ rpm}$ (`u_4 = 0`, where the exact 3-D sub-problem ceiling is `81.31 %`) across all `28` new sequential runs (`40` total runs) achieves a median true yield of `80.35 %` (range `78.72 %` to `81.20 %`). Keeping all four factors active under ARD Matérn $5/2$ GP-BO raises median true yield to `80.91 %` (range `80.00 %` to `81.50 %`), recovering a `0.55 %` median yield advantage (`+1.28 %` worst-seed improvement from `78.72 %` to `80.00 %`) and exceeding the `81.31 %` fixed-stirring ceiling on the best seed (`81.50 %`) by exploiting $s \to 400\text{ rpm}$.
 
 # %% [markdown]
 # ## Exercise 3
@@ -234,23 +234,23 @@ med_naive_40 = float(np.median([r["true_naive"] for r in runs_40_b1]))
 assert med_40_b4 > med_24_b1 - 0.6, "40 runs in batches of 4 match or exceed 24 sequential runs in 7 vs 12 rounds"
 assert med_true_40 > 80.0 and med_40_b4 > 80.0, "Both 40-run sequential and batch-4 campaigns exceed 80 % median true yield"
 
-fig, axes = figure(1, 2, width=10.2, height=3.6)
+fig, axes = figure(1, 2, width=7.2, height=3.1)
 short_cfg = ["24 runs\n$q = 1$", "24 runs\n$q = 4$", "40 runs\n$q = 1$", "40 runs\n$q = 4$"]
 cols_cfg = [COLORS["cerulean"], COLORS["sky"], COLORS["crimson"], COLORS["cobalt"]]
 for idx_g, ((_, grp), col_g) in enumerate(zip(ablation_groups, cols_cfg)):
     vals_g = np.array([r["true_rec"] for r in grp], float)
     jit = np.linspace(-0.10, 0.10, len(vals_g))
-    axes[0].scatter(np.full(len(vals_g), idx_g) + jit, vals_g, color=col_g, edgecolors="black", lw=0.5, s=32, zorder=4)
+    axes[0].scatter(np.full(len(vals_g), idx_g) + jit, vals_g, color=col_g, edgecolors="black", lw=0.5, s=28, zorder=4)
     axes[0].hlines(float(np.median(vals_g)), idx_g - 0.24, idx_g + 0.24, colors="black", lw=2.0, zorder=5)
 axes[0].axhline(opt_rx["y"], ls="--", color="#444444", lw=1.1, label=f"4-D ceiling {opt_rx['y']:.2f} %")
 axes[0].set_xticks(np.arange(4))
 axes[0].set_xticklabels(short_cfg)
-axes[0].set_ylim(78.5, 82.8)
-axes[0].set_ylabel("True yield at denoised recommendation [%]")
-axes[0].legend(loc="lower right", fontsize=8.0)
-panel_label(axes[0], "(a)", x=0.03, y=0.95)
+axes[0].set_ylim(78.0, 82.8)
+axes[0].set_ylabel("True denoised yield [%]")
+axes[0].legend(loc="lower right", fontsize=7.3)
+panel_label(axes[0], "(a)", x=0.04, y=0.95)
 
-cmp_labels = ["4-D ARD\ndenoised", "3-D fixed\n$s=250$ rpm", "4-D naive\n`best_x`"]
+cmp_labels = ["4-D ARD\ndenoised", "3-D fixed\n$s=250$ rpm", "4-D naive\nbest_x"]
 cmp_arrays = [
     yields_4d_full,
     yields_3d_fixed,
@@ -259,18 +259,18 @@ cmp_arrays = [
 cmp_cols = [COLORS["crimson"], COLORS["indigo"], COLORS["coral"]]
 for idx_c, (arr_c, col_c) in enumerate(zip(cmp_arrays, cmp_cols)):
     jit = np.linspace(-0.10, 0.10, len(arr_c))
-    axes[1].scatter(np.full(len(arr_c), idx_c) + jit, arr_c, color=col_c, edgecolors="black", lw=0.5, s=32, zorder=4)
+    axes[1].scatter(np.full(len(arr_c), idx_c) + jit, arr_c, color=col_c, edgecolors="black", lw=0.5, s=28, zorder=4)
     axes[1].hlines(float(np.median(arr_c)), idx_c - 0.24, idx_c + 0.24, colors="black", lw=2.0, zorder=5)
 axes[1].axhline(opt_rx["y"], ls="--", color="#444444", lw=1.1, label="4-D ceiling 82.31 %")
 axes[1].axhline(opt_rx["y"] - 1.0, ls=":", color=COLORS["indigo"], lw=1.1, label="3-D ceiling 81.31 %")
 axes[1].set_xticks(np.arange(3))
 axes[1].set_xticklabels(cmp_labels)
 axes[1].set_ylim(77.5, 82.8)
-axes[1].set_ylabel("True yield after 40 total runs [%]")
-axes[1].legend(loc="lower left", fontsize=7.8)
-panel_label(axes[1], "(b)", x=0.90, y=0.95)
+axes[1].set_ylabel("True yield after 40 runs [%]")
+axes[1].legend(loc="lower left", fontsize=7.2)
+panel_label(axes[1], "(b)", x=0.88, y=0.95)
 
 show_figure(fig, "sol19_capstone_ablation")
 
 # %% [markdown]
-# Across the $2 \times 2$ capstone ablation, total experimental budget outweighs parallel batch size: `40 runs (12+7x4), batch=4` achieves `81.23 %` median denoised true yield (`80.19 %` worst, `81.81 %` best) and `40 runs (12+28), batch=1` achieves `81.11 %` (`79.10 %` worst, `81.57 %` best), both outperforming `24 runs (12+12), batch=1` (`80.68 %` median) and `24 runs (12+3x4), batch=4` (`79.73 %` median). Furthermore, at `24` total runs, denoised posterior-mean recommendation (`80.68 %` for $q = 1$ and `79.73 %` for $q = 4$ batches) substantially outperforms naive `best_x` selection (`79.29 %` and `79.39 %`), which remains anchored on historical Run 3's noisy `82.49 %` assay (`79.10 %` true yield) whenever 12 new runs do not draw an even larger noise spike. Figure `sol19_capstone_ablation` displays the four budget-by-batch distributions (panel **(a)**) alongside the 40-run comparison of 4-D ARD denoised BO, 3-D fixed-stirring BO, and 4-D naive `best_x` selection (panel **(b)**).
+# Across the $2 \times 2$ capstone ablation, total experimental budget outweighs parallel batch size: `40 runs (12+7x4), batch=4` achieves `81.18 %` median denoised true yield (`79.10 %` worst, `82.27 %` best) and `40 runs (12+28), batch=1` achieves `80.91 %` (`80.00 %` worst, `81.50 %` best), both outperforming `24 runs (12+3x4), batch=4` (`80.05 %` median, `79.10 %` worst, `82.27 %` best) and `24 runs (12+12), batch=1` (`79.27 %` median, `78.78 %` worst, `80.89 %` best). Comparing recommendation rules reveals an instructive finite-sample trade-off: at `24` total runs, denoised posterior-mean recommendation (`79.27 %` for $q = 1$ and `80.05 %` for $q = 4$ batches) beats naive `best_x` selection (`79.10 %` and `79.81 %`), which stays anchored on historical Run 3's noisy `82.49 %` assay (`79.10 %` true yield) whenever 12 new runs do not draw a higher spike. At `40` total runs, dense sequential sampling near the true upper-bound ridge occasionally draws a high noisy reading right on the corner (`81.08 %` naive `best_x` median versus `80.91 %` conservative stationary-GP posterior-mean shrinkage for sequential $q = 1$ runs), whereas under $q = 4$ parallel batches denoised `bo.recommend` leads at `81.18 %` versus `80.62 %` naive `best_x`. Figure `sol19_capstone_ablation` displays the four budget-by-batch distributions (panel **(a)**) alongside the 40-run comparison of 4-D ARD denoised BO, 3-D fixed-stirring BO, and 4-D naive `best_x` selection (panel **(b)**).

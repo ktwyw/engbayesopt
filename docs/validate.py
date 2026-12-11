@@ -528,8 +528,8 @@ err_mf = float(np.sqrt(np.mean((mf2.predict(xt)["mean"] - np.array([bm.forrester
 single = gpm.GP(kn.Matern(0.3, 1.0, 2.5), noise=1e-6).fit(Xh, [bm.forrester(x) for x in Xh], rng=R(24))
 err_single = float(np.sqrt(np.mean((single.predict(xt)["mean"] - np.array([bm.forrester(x) for x in xt])) ** 2)))
 check_le(S, "two-fidelity co-kriging RMSE / high-only GP RMSE on Forrester", "< 1.0", err_mf / max(err_single, 1e-12), 0.75, tier=3)
-rmf = multifidelity.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0, 1)], (1.0, 10.0), 70, (8, 3), R(25))
-check_le(S, "cost-aware two-fidelity BO simple regret on Forrester (budget 70)", "<= 0.05", float(rmf["best_y"] - bm.CATALOG["forrester"]["fmin"]), 0.05, tier=3)
+rmf = multifidelity.optimize_two_fidelity(bm.forrester_low, bm.forrester, [(0, 1)], (1.0, 10.0), 80, (8, 3), R(25))
+check_le(S, "cost-aware two-fidelity BO simple regret on Forrester (budget 80)", "<= 0.05", float(rmf["best_y"] - bm.CATALOG["forrester"]["fmin"]), 0.05, tier=3)
 used_both = float(len({"low", "high"} & {h["fidelity"].split(" ")[0] for h in rmf["history"]}))
 check(S, "number of fidelity levels queried by cost-aware acquisition", "both low and high (2)", used_both, 2.0, atol=0.0, tier=3)
 

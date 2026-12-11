@@ -138,11 +138,14 @@ def optimize(
     stop_tol: float | None = None,
     refit_every: int = 1,
 ) -> dict:
-    """Minimise f over `bounds`. Returns the history (X, y in original units), the best point, and the final model."""
+    """Minimise f over `bounds`. Returns the history (X, y in original units), the best point, and the final model.
+    Note: `xi` is applied in standardised target units; `stop_tol` stops early on physical-unit EI (`kind='ei'`)."""
     if len(bounds) == 0 or any(lo >= hi for lo, hi in bounds):
         raise ValueError("bounds must be a non-empty sequence of (lo, hi) with lo < hi")
     if n_iter < 0 or batch < 1 or refit_every < 1:
         raise ValueError("Require n_iter >= 0, batch >= 1, and refit_every >= 1")
+    if stop_tol is not None and kind != "ei":
+        raise ValueError("stop_tol is only supported when kind='ei'")
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
     if X0 is None:
@@ -178,7 +181,8 @@ def optimize(
                 stopped = True
                 break
             pending.append(res["x"])
-            history["acq_value"].append(res["value"] * sd)
+            acq_phys = res["value"] * sd if kind == "ei" else res["value"]
+            history["acq_value"].append(float(acq_phys))
         if not pending:
             break
         new_y = np.array([f(bm.from_unit(u, bounds)) for u in pending], float)

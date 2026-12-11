@@ -24,7 +24,7 @@
 `engbayesopt` implements **Bayesian optimization** from first principles in dependency-free NumPy (`dependencies = ["numpy>=1.24"]`) and teaches every algorithm by building and testing it in code:
 
 - **Gaussian-process surrogates**: RBF, Matérn with $\nu \in \{1/2, 3/2, 5/2\}$, rational quadratic, periodic, linear, ARD, and sum/product kernels with analytic hyperparameter gradients; exact Cholesky conditioning; Type-II marginal-likelihood fitting via projected-gradient multi-start L-BFGS; and closed-form Leave-One-Out cross-validation.
-- **Acquisition policies & parallel batches**: Closed-form Expected Improvement with analytic spatial gradient, Probability of Improvement, Srinivas GP-UCB with $\kappa_t = \sqrt{\beta_t}$, Thompson sampling, Max-Value Entropy Search with smooth Mills'-ratio tail asymptotics, discrete Knowledge Gradient, Monte Carlo $q$-EI, and Lipschitz Local Penalization.
+- **Acquisition policies & parallel batches**: Closed-form Expected Improvement with analytic spatial gradient, Probability of Improvement, Srinivas GP-UCB with $\kappa_t = \sqrt{\beta_t}$, Thompson sampling, Max-Value Entropy Search with smooth Mills'-ratio tail asymptotics, discrete Knowledge Gradient, Monte Carlo $q\text{-EI}$, and Lipschitz Local Penalization.
 - **Engineering extensions**: Unknown black-box inequality constraints via Expected Feasible Improvement (`constraints`), exact 2-D and Pareto-filtered Monte Carlo hypervolume with ParEGO and EHVI (`multiobjective`), Kennedy–O'Hagan conditional Schur-complement two-fidelity co-kriging (`multifidelity`), and SMAC law-of-total-variance Random-Forest surrogates (`forest`).
 - **Diagnostics & honest benchmarking**: Predictive-interval calibration, standardized LOO residuals, hyperparameter sensitivity, Moré–Wild data profiles, rank statistics, and synthetic engineering black boxes with exact noise-free optima for grading.
 
@@ -36,8 +36,8 @@ from engbayesopt import bayesopt, benchmarks as bm
 
 b = bm.CATALOG["branin"]
 r = bayesopt.optimize(b["f"], b["bounds"], n_init=5, n_iter=25, rng=np.random.default_rng(0))
-print(f"{r['best_y'] - b['fmin']:.4f}")   # 0.0031 simple regret after 30 runs (median random search: ~1.8)
-rec = bayesopt.recommend(r)               # posterior-mean minimizer with predictive uncertainty
+print(f"{r['best_y'] - b['fmin']:.4f}")  # 0.0031 regret in 30 runs
+rec = bayesopt.recommend(r)              # denoised posterior-mean minimizer
 ```
 
 ## Verification and Calibration at a Glance
@@ -52,9 +52,9 @@ Every push runs **129 stratified checks** in [`docs/VALIDATION.md`](docs/VALIDAT
 
 | Verification Tier | Scope | Checks | Tolerance / Criterion |
 |---|---|---:|---|
-| **Tier 1 — Exact Identities** | Analytic kernel, LML, and EI gradients vs central differences; closed-form EI quadrature; analytic LOO vs explicit $n-1$ refits; non-nested Schur-complement co-kriging variance collapse; exact 2-D hypervolume; SMAC total variance | `71 / 71` | $10^{-6}$ to $10^{-15}$ |
-| **Tier 2 — External Reference Solvers** | `scikit-learn` GP posteriors, covariances, and multi-start LML optima; `scipy.stats` extreme-tail quantiles for $\chi^2$, Student-$t$, $F$, and studentized range; `scipy.optimize` bounded L-BFGS-B optima | `29 / 29` | $10^{-4}$ to $10^{-12}$ |
-| **Tier 3 — Algorithmic & Statistical Behavior** | Multi-seed BO regret bounds vs random search and CMA-ES; noisy posterior-mean recommendation regret; Monte Carlo hypervolume and $q$-EI consistency; empirical 90% GP interval coverage | `29 / 29` | Quantitative bounds |
+| **Tier&nbsp;1 — Exact Identities** | Analytic kernel, LML, and EI gradients vs central differences; closed-form EI quadrature; analytic LOO vs explicit $n-1$ refits; non-nested Schur-complement co-kriging variance collapse; exact 2-D hypervolume; SMAC total variance | `71/71` | $10^{-6}$ to $10^{-15}$ |
+| **Tier&nbsp;2 — External Reference Solvers** | `scikit-learn` GP posteriors, covariances, and multi-start LML optima; `scipy.stats` extreme-tail quantiles for $\chi^2$, Student's $t$, $F$, and studentized range; `scipy.optimize` bounded L-BFGS-B optima | `29/29` | $10^{-4}$ to $10^{-12}$ |
+| **Tier&nbsp;3 — Algorithmic & Statistical Behavior** | Multi-seed BO regret bounds vs random search and CMA-ES; noisy posterior-mean recommendation regret; Monte Carlo hypervolume and $q\text{-EI}$ consistency; empirical 90% GP interval coverage | `29/29` | Quantitative bounds |
 
 ## Gallery
 
@@ -69,35 +69,35 @@ Click any figure to open the corresponding chapter notebook:
 
 ## Course Curriculum (20 Chapters + 20 Worked Solutions)
 
-Every chapter follows a six-part *Learning by Computing* blueprint (*Learning Objectives*, *Physical Principles and Mathematical Formulation*, *Inside the Algorithm*, *Library Workflow and Publication Visuals*, *Summary and Self-Check Questions*, and *Exercises*) and runs standalone locally or in Google Colab.
+Every chapter follows a six-part *Learning by Computing* blueprint (*Learning Objectives*, *Physical Principles and Mathematical Formulation*, *Inside the Algorithm*, *Library Workflow and Publication Visuals*, *Summary and Self-Check Questions*, and *Exercises*) and runs standalone locally or via the one-click Google Colab index tables in [`notebooks/README.md`](notebooks/README.md) and [`solutions/README.md`](solutions/README.md).
 
 | Ch | Chapter Notebook | Worked Solutions | Core Concepts & Engineering Case Study |
 |:-:|---|:-:|---|
-| **Part I** | **Probabilistic Surrogates & Gaussian Processes** | | |
-| 00 | [Why Sequential Design?](notebooks/00_why_sequential_design.ipynb) | [Solutions 00](solutions/00_solutions.ipynb) | Fixed grids and LHS vs surrogate-guided sequential sampling; simple regret |
-| 01 | [Gaussian Processes from Scratch](notebooks/01_gaussian_processes_from_scratch.ipynb) | [Solutions 01](solutions/01_solutions.ipynb) | Multivariate normal conditioning, Cholesky factorization, jitter, and $O(n^3)$ scaling |
-| 02 | [Kernels and What They Assume](notebooks/02_kernels_and_what_they_assume.ipynb) | [Solutions 02](solutions/02_solutions.ipynb) | RBF, Matérn $\nu \in \{1/2, 3/2, 5/2\}$, rational quadratic, periodic, linear, and sums/products |
-| 03 | [Fitting Hyperparameters](notebooks/03_fitting_hyperparameters.ipynb) | [Solutions 03](solutions/03_solutions.ipynb) | Log marginal likelihood data-fit vs complexity trade-off, analytic gradients, multi-start L-BFGS |
-| **Part II** | **Acquisition Policies & The Sequential Loop** | | |
-| 04 | [Expected Improvement](notebooks/04_expected_improvement.ipynb) | [Solutions 04](solutions/04_solutions.ipynb) | Closed-form EI integral, analytic spatial gradient $\nabla \mathrm{EI}$, exploration parameter $\xi$ |
-| 05 | [The Loop in One Dimension](notebooks/05_the_loop_in_one_dimension.ipynb) | [Solutions 05](solutions/05_solutions.ipynb) | Unit-cube input scaling, target standardization, warm starts, and stopping diagnostics |
-| 06 | [Exploration versus Exploitation](notebooks/06_exploration_versus_exploitation.ipynb) | [Solutions 06](solutions/06_solutions.ipynb) | EI vs PI vs Srinivas GP-UCB comparing $\beta_t$ and $\kappa_t = \sqrt{\beta_t}$ vs Thompson sampling |
-| 07 | [Noisy Observations](notebooks/07_noisy_observations.ipynb) | [Solutions 07](solutions/07_solutions.ipynb) | Winner's curse on raw observations, denoised EI incumbent, posterior-mean recommendation, replication |
-| **Part III** | **Scaling Up: Dimension, Inner Solvers & Parallelism** | | |
-| 08 | [Higher Dimensions and ARD](notebooks/08_higher_dimensions_and_ard.ipynb) | [Solutions 08](solutions/08_solutions.ipynb) | Distance concentration in $[0, 1]^d$, Automatic Relevance Determination, pruning inert axes |
-| 09 | [Optimising the Acquisition](notebooks/09_optimising_the_acquisition.ipynb) | [Solutions 09](solutions/09_solutions.ipynb) | Multimodal EI plateaus, candidate screening + multi-start bounded L-BFGS, inner budget sensitivity |
-| 10 | [Batch and Parallel Evaluations](notebooks/10_batch_and_parallel_evaluations.ipynb) | [Solutions 10](solutions/10_solutions.ipynb) | Monte Carlo $q$-EI, Kriging Believer, Constant Liar, and Lipschitz Local Penalization |
-| **Part IV** | **Engineering Extensions: Constraints, Pareto, Multi-Fidelity & Trees** | | |
-| 11 | [Unknown Constraints](notebooks/11_unknown_constraints.ipynb) | [Solutions 11](solutions/11_solutions.ipynb) | Constraint GPs, Expected Feasible Improvement, all-infeasible PoF search, warm-starting `materials_initial.csv` |
-| 12 | [Multi-Objective Optimisation](notebooks/12_multi_objective_optimisation.ipynb) | [Solutions 12](solutions/12_solutions.ipynb) | Pareto dominance, exact 2-D and filtered MC hypervolume, ParEGO, EHVI on `catalyst_pareto.csv` |
-| 13 | [Multi-Fidelity Optimisation](notebooks/13_multi_fidelity_optimisation.ipynb) | [Solutions 13](solutions/13_solutions.ipynb) | Kennedy–O'Hagan conditional Schur-complement co-kriging, variance-reduction cost-aware EI |
-| 14 | [Discrete and Categorical Inputs](notebooks/14_discrete_and_categorical_inputs.ipynb) | [Solutions 14](solutions/14_solutions.ipynb) | `LogTransform`, rounding traps, one-hot distances, SMAC Random-Forest BO on `hyperparam_log.csv` |
-| **Part V** | **Failure Modes, DoE Comparison, Diagnostics & Capstone** | | |
-| 15 | [When Bayesian Optimisation Fails](notebooks/15_when_bayesian_optimisation_fails.ipynb) | [Solutions 15](solutions/15_solutions.ipynb) | Needle-in-a-haystack spikes, step cliffs, $d \ge 20$ boundary concentration, heteroscedastic noise |
-| 16 | [BO versus Designed Experiments](notebooks/16_bayesian_optimisation_versus_designed_experiments.ipynb) | [Solutions 16](solutions/16_solutions.ipynb) | Full-box Central Composite Design & quadratic RSM vs GP-BO on quadratic and multimodal surfaces |
-| 17 | [Diagnostics and Reporting](notebooks/17_diagnostics_and_reporting.ipynb) | [Solutions 17](solutions/17_solutions.ipynb) | Fast analytic Leave-One-Out residuals, empirical interval coverage, lengthscale sensitivity |
-| 18 | [Comparing Optimisers Fairly](notebooks/18_comparing_optimisers_fairly.ipynb) | [Solutions 18](solutions/18_solutions.ipynb) | Paired seeds, Moré–Wild data profiles, Wilcoxon rank tests, Holm–Bonferroni correction |
-| 19 | [Capstone: Batch Reactor in 40 Runs](notebooks/19_project_optimising_the_reactor_with_40_runs.ipynb) | [Solutions 19](solutions/19_solutions.ipynb) | 12 logged LHS runs + 28 sequential runs on the noisy 4-D reactor graded against exact $y^{\ast} = 82.31\%$ |
+| **Part&nbsp;I** | **Probabilistic Surrogates & Gaussian Processes** | | |
+| 00 | [Why Sequential Design?](notebooks/00_why_sequential_design.ipynb) | [Solutions&nbsp;00](solutions/00_solutions.ipynb) | Fixed grids and LHS vs surrogate-guided sequential sampling; simple regret |
+| 01 | [Gaussian Processes from Scratch](notebooks/01_gaussian_processes_from_scratch.ipynb) | [Solutions&nbsp;01](solutions/01_solutions.ipynb) | Multivariate normal conditioning, Cholesky factorization, jitter, and $O(n^3)$ scaling |
+| 02 | [Kernels and What They Assume](notebooks/02_kernels_and_what_they_assume.ipynb) | [Solutions&nbsp;02](solutions/02_solutions.ipynb) | RBF, Matérn $\nu \in \{1/2, 3/2, 5/2\}$, rational quadratic, periodic, linear, and sums/products |
+| 03 | [Fitting Hyperparameters](notebooks/03_fitting_hyperparameters.ipynb) | [Solutions&nbsp;03](solutions/03_solutions.ipynb) | Log marginal likelihood data-fit vs complexity trade-off, analytic gradients, multi-start L-BFGS |
+| **Part&nbsp;II** | **Acquisition Policies & The Sequential Loop** | | |
+| 04 | [Expected Improvement](notebooks/04_expected_improvement.ipynb) | [Solutions&nbsp;04](solutions/04_solutions.ipynb) | Closed-form EI integral, analytic spatial gradient $\nabla \mathrm{EI}$, exploration parameter $\xi$ |
+| 05 | [The Loop in One Dimension](notebooks/05_the_loop_in_one_dimension.ipynb) | [Solutions&nbsp;05](solutions/05_solutions.ipynb) | Unit-cube input scaling, target standardization, warm starts, and stopping diagnostics |
+| 06 | [Exploration versus Exploitation](notebooks/06_exploration_versus_exploitation.ipynb) | [Solutions&nbsp;06](solutions/06_solutions.ipynb) | EI vs PI vs Srinivas GP-UCB comparing $\beta_t$ and $\kappa_t = \sqrt{\beta_t}$ vs Thompson sampling |
+| 07 | [Noisy Observations](notebooks/07_noisy_observations.ipynb) | [Solutions&nbsp;07](solutions/07_solutions.ipynb) | Winner's curse on raw observations, denoised EI incumbent, posterior-mean recommendation, replication |
+| **Part&nbsp;III** | **Scaling Up: Dimension, Inner Solvers & Parallelism** | | |
+| 08 | [Higher Dimensions and ARD](notebooks/08_higher_dimensions_and_ard.ipynb) | [Solutions&nbsp;08](solutions/08_solutions.ipynb) | Distance concentration in $[0, 1]^d$, Automatic Relevance Determination, pruning inert axes |
+| 09 | [Optimizing the Acquisition](notebooks/09_optimising_the_acquisition.ipynb) | [Solutions&nbsp;09](solutions/09_solutions.ipynb) | Multimodal EI plateaus, candidate screening + multi-start bounded L-BFGS, inner budget sensitivity |
+| 10 | [Batch and Parallel Evaluations](notebooks/10_batch_and_parallel_evaluations.ipynb) | [Solutions&nbsp;10](solutions/10_solutions.ipynb) | Monte Carlo $q\text{-EI}$, Kriging Believer, Constant Liar, and Lipschitz Local Penalization |
+| **Part&nbsp;IV** | **Engineering Extensions: Constraints, Pareto, Multi-Fidelity & Trees** | | |
+| 11 | [Unknown Constraints](notebooks/11_unknown_constraints.ipynb) | [Solutions&nbsp;11](solutions/11_solutions.ipynb) | Constraint GPs, Expected Feasible Improvement, all-infeasible PoF search, warm-starting `materials_initial.csv` |
+| 12 | [Multi-Objective Optimization](notebooks/12_multi_objective_optimisation.ipynb) | [Solutions&nbsp;12](solutions/12_solutions.ipynb) | Pareto dominance, exact 2-D and filtered MC hypervolume, ParEGO, EHVI on `catalyst_pareto.csv` |
+| 13 | [Multi-Fidelity Optimization](notebooks/13_multi_fidelity_optimisation.ipynb) | [Solutions&nbsp;13](solutions/13_solutions.ipynb) | Kennedy–O'Hagan conditional Schur-complement co-kriging, variance-reduction cost-aware EI |
+| 14 | [Discrete and Categorical Inputs](notebooks/14_discrete_and_categorical_inputs.ipynb) | [Solutions&nbsp;14](solutions/14_solutions.ipynb) | `LogTransform`, rounding traps, one-hot distances, SMAC Random-Forest BO on `hyperparam_log.csv` |
+| **Part&nbsp;V** | **Failure Modes, DoE Comparison, Diagnostics & Capstone** | | |
+| 15 | [When Bayesian Optimization Fails](notebooks/15_when_bayesian_optimisation_fails.ipynb) | [Solutions&nbsp;15](solutions/15_solutions.ipynb) | Needle-in-a-haystack spikes, step cliffs, $d \ge 20$ boundary concentration, heteroscedastic noise |
+| 16 | [BO versus Designed Experiments](notebooks/16_bayesian_optimisation_versus_designed_experiments.ipynb) | [Solutions&nbsp;16](solutions/16_solutions.ipynb) | Full-box Central Composite Design & quadratic RSM vs GP-BO on quadratic and multimodal surfaces |
+| 17 | [Diagnostics and Reporting](notebooks/17_diagnostics_and_reporting.ipynb) | [Solutions&nbsp;17](solutions/17_solutions.ipynb) | Fast analytic Leave-One-Out residuals, empirical interval coverage, lengthscale sensitivity |
+| 18 | [Comparing Optimizers Fairly](notebooks/18_comparing_optimisers_fairly.ipynb) | [Solutions&nbsp;18](solutions/18_solutions.ipynb) | Paired seeds, Moré–Wild data profiles, Wilcoxon rank tests, Holm–Bonferroni correction |
+| 19 | [Capstone: Batch Reactor in 40 Runs](notebooks/19_project_optimising_the_reactor_with_40_runs.ipynb) | [Solutions&nbsp;19](solutions/19_solutions.ipynb) | 12 logged LHS runs + 28 sequential runs on the noisy 4-D reactor graded against exact $y^{\ast} = 82.31\%$ |
 
 Mathematical derivations and notation tables are collected in [`docs/THEORY.md`](docs/THEORY.md), [`docs/notation.md`](docs/notation.md), and [`docs/references.md`](docs/references.md).
 
@@ -108,7 +108,7 @@ Mathematical derivations and notation tables are collected in [`docs/THEORY.md`]
 | `kernels` | RBF, Matérn for $\nu \in \{1/2, 3/2, 5/2\}$, Rational Quadratic, Periodic, Linear, ARD, `Sum`, `Product`, analytic gradients |
 | `gp` | Cholesky GP posterior, log marginal likelihood and analytic gradient, multi-start L-BFGS fitting, sampling, analytic LOO |
 | `optim` | Projected-gradient bounded L-BFGS with Armijo backtracking, multi-start wrapper, Nelder–Mead, central differences |
-| `acquisition` | EI + `ei_grad`, PI, LCB (`ucb_beta`, `ucb_kappa`), noisy incumbent, Thompson, MES-lite, discrete KG, MC $q$-EI, local penalizer |
+| `acquisition` | EI + `ei_grad`, PI, LCB (`ucb_beta`, `ucb_kappa`), noisy incumbent, Thompson, MES-lite, discrete KG, MC $q\text{-EI}$, local penalizer |
 | `bayesopt` | Sequential/batch BO loop, LHS/random designs, target standardization, inner optimizer, posterior-mean `recommend`, regret |
 | `baselines` | Random, grid, and LHS search, bounded Nelder–Mead, compact diagonal/rank-update CMA-ES |
 | `constraints` | `probability_feasible`, `joint_probability_feasible`, `expected_feasible_improvement`, `optimize_constrained`, `LogTransform` |
@@ -118,7 +118,7 @@ Mathematical derivations and notation tables are collected in [`docs/THEORY.md`]
 | `diagnostics` | Multi-seed `regret_summary`, empirical interval `calibration`, `hyperparameter_sensitivity`, `lengthscale_table` |
 | `benchmarks` | Forrester (2 fidelities), Branin, Six-Hump Camel, Hartmann 3/6, Ackley, Rosenbrock, Levy, Sphere; 16-digit optima |
 | `models`, `datasets` | Synthetic 4-D reactor, constrained materials, 2-objective catalyst, hyperparameter surface, and 4 bundled CSV logs |
-| `special` | Pure-NumPy AS 241 `norm_ppf`, incomplete gamma/beta, dynamically bracketed $\chi^2$, Student-$t$, $F$, and studentized-range quantiles |
+| `special` | Pure-NumPy AS 241 `norm_ppf`, incomplete gamma/beta, dynamically bracketed $\chi^2$, Student's $t$, $F$, and studentized-range quantiles |
 | `plotting` | Lazy-loaded Matplotlib publication styling (`josey2024` 14-stop *Nature* palette, 4-spine boxed axes, inward ticks) |
 
 ## Installation
@@ -160,7 +160,7 @@ If you use this book or its code in teaching or research, please cite it via [`C
   author  = {Wang, Yanwei},
   title   = {Bayesian Optimization from Scratch in Python --- Learning by Computing},
   year    = {2026},
-  version = {1.0.0},
+  version = {1.1.0},
   url     = {https://github.com/ktwyw/engbayesopt}
 }
 ```

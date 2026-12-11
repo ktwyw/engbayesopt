@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BAD_MATH_PATTERNS = [
     (re.compile(r"\(\$"), "adjacent opening paren before inline math '($'"),
     (re.compile(r"\$\)"), "adjacent closing paren after inline math '$)'"),
+    (re.compile(r"\w-\$|\S\$-[A-Za-z0-9]"), "hyphen touching inline math delimiter (e.g. 'word-$x$' or '$x$-word')"),
     (re.compile(r"\^\*"), "unbraced superscript asterisk '^*' (use '^{\\ast}')"),
     (re.compile(r"\$[–—]|[–—]\$"), "en/em-dash touching math delimiter"),
     (re.compile(r"\\,|\\;|\\!"), "LaTeX thin/negative space '\\,', '\\;', or '\\!'"),

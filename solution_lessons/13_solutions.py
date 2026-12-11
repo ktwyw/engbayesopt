@@ -1,8 +1,8 @@
 # %% [markdown]
-# # Solutions · 13 — Multi-Fidelity Optimisation
+# # Solutions · 13 — Multi-Fidelity Optimization
 #
 # **Companion Chapter:** [Chapter 13](../notebooks/13_multi_fidelity_optimisation.ipynb)  
-# **Scope:** Quantitative solutions for Exercises 1--3 with self-verifying assertions and publication visuals.
+# **Scope:** Quantitative solutions for Exercises 1–3 with self-verifying assertions and publication visuals.
 #
 # ---
 #
@@ -21,7 +21,7 @@ ex1_rows = []
 noise_runs = []
 
 for s_idx in (2, 3):
-    rng_noise = R(50 + s_idx - 2)
+    rng_noise = R(80 + s_idx)
     f_white = lambda x, g=rng_noise: float(g.normal(0.0, 1.0))
     res_n = mf.optimize_two_fidelity(
         f_white, bm.forrester, [(0.0, 1.0)],
@@ -47,7 +47,7 @@ assert all(r[6] < 0.05 for r in ex1_rows) and med_reg_noise < 0.05
 
 # %% [markdown]
 # ### Interpretation of Exercise 1
-# Across both seeds (`R(2)` and `R(3)`), `optimize_two_fidelity` routes the sequential budget overwhelmingly into high-fidelity evaluations: seed `3` spends $100\%$ of sequential cost on two high-fidelity runs [`"HH"`, final regret $0.0247$], while seed `2` spends only $4$ units on initial cheap checks before committing $20$ units [$83.3\%$ of sequential expenditure] to two high-fidelity evaluations [`"LLLLHH"`, final regret $0.0434$]. Because `TwoFidelityGP` absorbs white-noise scatter into $\sigma_{\varepsilon,L}^2$, the conditional variance-reduction factor $\gamma(x)$ prevents exhausting the $20$-unit incremental budget on uninformative cheap runs.
+# Across both seeds (`R(2)` and `R(3)`), `optimize_two_fidelity` routes $100\%$ of the 20-unit incremental sequential budget directly into high-fidelity evaluations: seed `2` executes two high-fidelity runs (sequence `"HH"` with $0.0400$ final regret, even though finite-sample noise produces $\hat{\rho} = -0.6183$ spuriously), and seed `3` likewise executes two high-fidelity runs (sequence `"HH"` with $\hat{\rho} = 0.0000$ and $0.0247$ final regret). Because `TwoFidelityGP` absorbs white-noise scatter into $\sigma_{\varepsilon,L}^2$, the conditional variance-reduction factor $\gamma(x)$ stays below $c_L / c_H = 0.10$ and prevents wasting the incremental budget on uninformative cheap runs.
 #
 # ---
 #
@@ -104,7 +104,7 @@ print(
 
 # %% [markdown]
 # ### Interpretation of Exercise 2
-# Because $\delta(x) = -20(x - 0.5) + 10$ decreases strongly across $[0, 1]$ while $f_L(x)$ rises across $[0, 1]$, OLS confounds the negative slope of $\delta$ with $f_L$, underestimating $\hat{\rho}_{\text{OLS}}$ substantially below $2.0$ and inflating high-fidelity test RMSE by more than an order of magnitude compared to the conditional marginal-likelihood estimator [$\hat{\rho}_{\text{ML}} \approx 2.00$, test RMSE $< 0.05$].
+# Because $\delta(x) = -20(x - 0.5) + 10$ decreases strongly across $[0, 1]$ while $f_L(x)$ rises across $[0, 1]$, OLS confounds the negative slope of $\delta$ with $f_L$, underestimating $\hat{\rho}_{\text{OLS}} = 0.6501$ substantially below $2.0$ (with $2.9711$ test RMSE) and inflating high-fidelity test error by more than an order of magnitude compared to the conditional marginal-likelihood estimator (which recovers $\hat{\rho}_{\text{ML}} = 1.9969$ with $0.1800$ test RMSE across 50 points).
 #
 # ---
 #
@@ -115,7 +115,7 @@ print(
 #
 # $$\max_{\mathbf{x}} \left[\operatorname{EI}_H(\mathbf{x}) \gamma(\mathbf{x})\right] > \frac{c_L}{c_H} \max_{\mathbf{x}} \operatorname{EI}_H(\mathbf{x})$$
 #
-# Lowering the relative cheap-to-expensive cost threshold $c_L / c_H$ tenfold from $1/3 \approx 0.333$ to $1/30 \approx 0.033$ makes cheap exploration profitable down to tenfold smaller variance-reduction fractions $\gamma(\mathbf{x})$. Setting incremental sequential budgets of $15$ units at $1:3$ [total budget $32$] and $38$ units at $1:30$ [total budget $136$] beyond the $(8L, 3H)$ initial design directly contrasts query allocation when high-fidelity runs are moderately priced versus thirty times more expensive.
+# Lowering the relative cheap-to-expensive cost threshold $c_L / c_H$ tenfold from $1/3 \approx 0.333$ to $1/30 \approx 0.033$ makes cheap exploration profitable down to tenfold smaller variance-reduction fractions $\gamma(\mathbf{x})$. Setting incremental sequential budgets of $15$ units at $1:3$ (total budget $32$ units) and $38$ units at $1:30$ (total budget $136$ units) beyond the $(8L, 3H)$ initial design directly contrasts query allocation when high-fidelity runs are moderately priced versus thirty times more expensive.
 
 # %%
 ex3_rows = []
@@ -150,9 +150,9 @@ fig, axes = figure(1, 2, width=7.1, height=3.0)
 
 # Panel (a): Exercise 2 conditional log marginal likelihood profile over rho
 axes[0].plot(rho_grid, profile_scores, "-", color=COLORS["cobalt"], lw=1.8, label="Discrepancy log-ML")
-axes[0].axvline(2.0, color="black", ls=":", lw=1.3, label="Exact rho = 2.0")
-axes[0].axvline(m_ml.rho, color=COLORS["carmine"], ls="--", lw=1.5, label=f"ML rho = {m_ml.rho:.2f}")
-axes[0].axvline(rho_ols, color=COLORS["coral"], ls="-.", lw=1.5, label=f"OLS rho = {rho_ols:.2f}")
+axes[0].axvline(2.0, color="black", ls=":", lw=1.3, label=r"Exact $\rho = 2.0$")
+axes[0].axvline(m_ml.rho, color=COLORS["carmine"], ls="--", lw=1.5, label=rf"ML $\hat{{\rho}} = {m_ml.rho:.2f}$")
+axes[0].axvline(rho_ols, color=COLORS["coral"], ls="-.", lw=1.5, label=rf"OLS $\hat{{\rho}} = {rho_ols:.2f}$")
 axes[0].set_xlabel(r"Autoregressive scale factor $\rho$")
 axes[0].set_ylabel("Conditional log marginal likelihood")
 axes[0].set_title("Ex. 2: Profile Likelihood vs. OLS Bias")
@@ -167,17 +167,17 @@ high_counts = [r[4] for r in ex3_rows]
 w_bar = 0.32
 axes[1].bar(x_pos - 0.5 * w_bar, low_counts, width=w_bar, color=COLORS["cerulean"], edgecolor="black", lw=0.7, label="Sequential low-fid. queries")
 axes[1].bar(x_pos + 0.5 * w_bar, high_counts, width=w_bar, color=COLORS["carmine"], edgecolor="black", lw=0.7, label="Sequential high-fid. queries")
-axes[1].set_ylim(0.0, 10.5)
+axes[1].set_ylim(0.0, 11.8)
 axes[1].set_xticks(x_pos)
 axes[1].set_xticklabels(labels_r)
 axes[1].set_xlabel(r"Cost ratio $c_L : c_H$")
 axes[1].set_ylabel("Sequential query count")
 axes[1].set_title("Ex. 3: Query Mix (1:3 vs. 1:30)")
-axes[1].legend(loc="upper left", bbox_to_anchor=(0.01, 0.88), fontsize=7.6)
+axes[1].legend(loc="upper left", bbox_to_anchor=(0.01, 0.89), fontsize=7.6)
 panel_label(axes[1], "(b)")
 
 show_figure(fig, "sol13_multifidelity_diagnostics")
 
 # %% [markdown]
 # ### Interpretation of Exercise 3
-# Raising the cost ratio from $1:3$ to $1:30$ completely reverses the sequential query mix (Panel **(b)**): at $1:3$ $(c_L / c_H = 0.333)$, the initial $8$-point low-fidelity design already resolves enough of $f_L$ that $\gamma(x) < 1/3$ across the domain, so the loop executes $0$ sequential low-fidelity runs and spends all $15$ incremental units on $5$ sequential high-fidelity runs [$0.0\%$ low-fidelity share]. At $1:30$ $(c_L / c_H = 0.0333)$, cheap variance reduction easily clears the $1/30$ threshold, driving $8$ sequential low-fidelity runs followed by $1$ high-fidelity evaluation [$88.9\%$ low-fidelity query share, spending $136.0$ total units]. Note that under this tight incremental budget on seed `R(2)` [whose $3$ initial high-fidelity points fall outside the narrow global trough near $x^{\ast} = 0.757$], both short runs settle inside Forrester's secondary local basin [$f_H(0.14) \approx -0.98$, simple regret $5.0394$ at $1:3$ and $5.4931$ at $1:30$], illustrating why multi-modal landscapes still require sufficient high-fidelity confirmation budget once low-fidelity screening finishes.
+# Raising the cost ratio from $1:3$ to $1:30$ completely reverses the sequential query mix (Panel **(b)**): at $1:3$ $(c_L / c_H = 0.333)$, the initial 8-point low-fidelity design already resolves enough of $f_L$ that $\gamma(x) < 1/3$ across the domain, so the loop executes $0$ sequential low-fidelity runs and spends all $15$ incremental units on $5$ sequential high-fidelity runs (giving a $0.0\%$ low-fidelity share). At $1:30$ $(c_L / c_H = 0.0333)$, cheap variance reduction easily clears the $1/30$ threshold, driving $8$ sequential low-fidelity runs followed by $1$ high-fidelity evaluation (reaching an $88.9\%$ low-fidelity query share and spending $136.0$ total units). Note that under this tight incremental budget on seed `R(2)` (whose $3$ initial high-fidelity points fall outside the $x^{\ast} = 0.757$ global trough), both short runs settle inside Forrester's secondary local basin (around $f_H(0.14) \approx -0.98$, giving simple regret $5.0394$ at $1:3$ and $5.4931$ at $1:30$ ratios), illustrating why multi-modal landscapes still require sufficient high-fidelity confirmation budget once low-fidelity screening finishes.

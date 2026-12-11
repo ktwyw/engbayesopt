@@ -14,6 +14,7 @@ True
 from __future__ import annotations
 
 import math
+import numbers
 
 import numpy as np
 
@@ -32,8 +33,11 @@ class GP:
             raise ValueError("noise variance must be finite and non-negative")
         if noise_floor <= 0 or not math.isfinite(noise_floor):
             raise ValueError("noise_floor must be finite and strictly positive")
-        if not (mean in ("zero", "constant") or isinstance(mean, (int, float))):
-            raise ValueError("mean must be 'zero', 'constant', or a numeric scalar")
+        is_real_mean = (
+            isinstance(mean, numbers.Real) and not isinstance(mean, bool) and math.isfinite(float(mean))
+        )
+        if not (mean in ("zero", "constant") or is_real_mean):
+            raise ValueError("mean must be 'zero', 'constant', or a finite numeric scalar")
         self.kernel = kernel if kernel is not None else kn.Matern(1.0, 1.0, 2.5)
         self.log_noise = math.log(max(noise, noise_floor))
         self.mean_mode = mean
@@ -115,15 +119,25 @@ class GP:
         return float(-lml), -np.array(grads)
 
     def optimize_hyperparameters(self, n_starts: int = 5, rng=None, bounds=None) -> dict:
-        """Multi-start L-BFGS on the negative log marginal likelihood. Default bounds: log parameters in
-        [-6, 6] (lengthscales relative to the data scale), log noise >= log noise_floor."""
+        """Multi-start L-BFGS on the negative log marginal likelihood. Default bounds use [-6, 6] for unit-scale
+        log parameters, expanding variance and noise bounds automatically when targets have large or tiny scale."""
         rng = rng if rng is not None else np.random.default_rng(0)
         p0 = np.r_[self.kernel.params, [self.log_noise]] if self.fit_noise else self.kernel.params.copy()
-        d = len(p0)
         if bounds is None:
-            bounds = [(-6.0, 6.0)] * (d - (1 if self.fit_noise else 0))
+            y_var = float(np.var(self.y)) if (self.y is not None and len(self.y) > 1) else 1.0
+            log_yv = math.log(max(y_var, 1e-12))
+            bounds = []
+            for idx, nm in enumerate(self.kernel.names):
+                p_init = float(p0[idx])
+                if "variance" in nm:
+                    lo = min(-6.0, log_yv - 8.0, p_init - 2.0)
+                    hi = max(6.0, log_yv + 4.0, p_init + 2.0)
+                else:
+                    lo = min(-6.0, p_init - 2.0)
+                    hi = max(6.0, p_init + 2.0)
+                bounds.append((lo, hi))
             if self.fit_noise:
-                bounds.append((math.log(self.noise_floor), 2.0))
+                bounds.append((math.log(self.noise_floor), max(2.0, log_yv + 2.0, float(p0[-1]) + 2.0)))
         starts = [p0] + [np.array([rng.uniform(lo, hi) for lo, hi in bounds]) for _ in range(n_starts - 1)]
         best = optim.multistart(self.lml_and_grad, starts, bounds)
         self.kernel.params = best["x"][: len(self.kernel.params)]
@@ -132,9 +146,29 @@ class GP:
         return {"lml": -best["fun"], "params": best["x"]}
 
     # ------------------------------------------------------------------ prediction
+    def _coerce_X_new(self, X_new) -> np.ndarray:
+        arr = np.asarray(X_new, float)
+        d_exp = self.X.shape[1] if self.X is not None else getattr(self.kernel, "d", None)
+        if arr.ndim == 0:
+            if d_exp not in (None, 1):
+                raise ValueError(f"Scalar X_new invalid for fitted dimension d={d_exp}")
+            arr = arr.reshape(1, 1)
+        elif arr.ndim == 1:
+            if d_exp is None or d_exp == 1:
+                arr = arr[:, None]
+            elif len(arr) == d_exp:
+                arr = arr[None, :]
+            else:
+                raise ValueError(f"1-D X_new of length {len(arr)} does not match input dimension d={d_exp}")
+        elif arr.ndim != 2:
+            raise ValueError(f"Expected 1-D or 2-D X_new, got shape {arr.shape}")
+        if d_exp is not None and arr.shape[1] != d_exp:
+            raise ValueError(f"X_new has {arr.shape[1]} columns, expected {d_exp}")
+        return arr
+
     def predict(self, X_new, include_noise: bool = False, full_cov: bool = False) -> dict:
         """Posterior mean and variance (or covariance) at new points; include_noise adds the observation noise."""
-        Xn = np.atleast_2d(np.asarray(X_new, float))
+        Xn = self._coerce_X_new(X_new)
         Ks = self.kernel(self.X, Xn)
         mean = self.m0 + Ks.T @ self.alpha
         v = np.linalg.solve(self.L, Ks)
@@ -155,30 +189,47 @@ class GP:
         return {"mean": mean, "var": var, "std": np.sqrt(var)}
 
     def predict_grad(self, x, eps: float = 1e-6) -> dict:
-        """Gradients of the posterior mean and std at a single point by central differences (used by the
-        acquisition optimiser)."""
-        x = np.asarray(x, float)
-        d = len(x)
+        """Spatial gradients of the posterior mean and std at a single point by central differences
+        (pair with `acquisition.ei_grad`)."""
+        xv = np.asarray(x, float).ravel()
+        if self.X is not None and len(xv) != self.X.shape[1]:
+            raise ValueError(f"Expected point of dimension {self.X.shape[1]}, got {len(xv)}")
+        d = len(xv)
         gm, gs = np.empty(d), np.empty(d)
         for j in range(d):
-            xp, xm = x.copy(), x.copy()
-            xp[j] += eps
-            xm[j] -= eps
+            h = eps * max(1.0, abs(xv[j]))
+            xp, xm = xv.copy(), xv.copy()
+            xp[j] += h
+            xm[j] -= h
             pp, pm = self.predict(xp[None, :]), self.predict(xm[None, :])
-            gm[j] = (pp["mean"][0] - pm["mean"][0]) / (2 * eps)
-            gs[j] = (pp["std"][0] - pm["std"][0]) / (2 * eps)
+            gm[j] = (pp["mean"][0] - pm["mean"][0]) / (2.0 * h)
+            gs[j] = (pp["std"][0] - pm["std"][0]) / (2.0 * h)
         return {"dmean": gm, "dstd": gs}
 
     def sample(self, X_new, n: int = 1, rng=None, jitter: float = 1e-9) -> np.ndarray:
         """Draws from the posterior (or the prior if unfitted) at X_new, shape (n, len(X_new))."""
         rng = rng if rng is not None else np.random.default_rng(0)
-        Xn = np.atleast_2d(np.asarray(X_new, float))
+        Xn = self._coerce_X_new(X_new)
         if self.X is None:
-            mean, cov = np.zeros(len(Xn)), self.kernel(Xn, Xn)
+            m_prior = 0.0 if self.mean_mode in ("zero", "constant") else float(self.mean_mode)
+            mean, cov = np.full(len(Xn), m_prior), self.kernel(Xn, Xn)
         else:
             p = self.predict(Xn, full_cov=True)
             mean, cov = p["mean"], p["cov"]
-        L = np.linalg.cholesky(cov + jitter * np.eye(len(Xn)))
+        cov = 0.5 * (cov + cov.T)
+        prior_diag = self.kernel.diag(Xn) if len(Xn) else np.ones(1)
+        scale = max(1.0, float(np.max(prior_diag)), float(np.max(np.diag(cov))) if len(Xn) else 1.0)
+        eye = np.eye(len(Xn))
+        L = None
+        for mult in (1.0, 10.0, 100.0, 1e4):
+            try:
+                L = np.linalg.cholesky(cov + (jitter * mult * scale) * eye)
+                break
+            except np.linalg.LinAlgError:
+                continue
+        if L is None:
+            eig_vals, eig_vecs = np.linalg.eigh(cov)
+            L = eig_vecs * np.sqrt(np.maximum(eig_vals, 0.0))
         return mean + (L @ rng.standard_normal((len(Xn), n))).T
 
     def loo(self) -> dict:

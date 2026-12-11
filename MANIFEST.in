@@ -12,6 +12,8 @@ include docs/VALIDATION.md
 include docs/references.md
 include docs/validate.py
 recursive-include src/engbayesopt/data *.csv
+recursive-include docs/images *.png *.gif
+recursive-include tools *.py
 recursive-include lessons *.py
 recursive-include solution_lessons *.py
 recursive-include tests *.py

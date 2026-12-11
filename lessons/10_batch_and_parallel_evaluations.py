@@ -1,8 +1,8 @@
 # %% [markdown]
-# # Chapter 10 · Batch and Parallel Evaluations
+# # 10 · Batch and Parallel Evaluations
 #
-# **Companion Book / Course:** *Engineering Bayesian Optimisation* (v1.0.0) — Part II: Extensions to Engineering Workflows  
-# **Prerequisites:** [Chapter 05 (The Bayesian Optimisation Loop)](./05_the_bo_loop.ipynb), Gaussian process posterior covariance, Expected Improvement  
+# **Course:** *Bayesian Optimization from Scratch in Python* — Part III: Scaling Up  
+# **Prerequisites:** [Chapter 05 (The Loop in One Dimension)](05_the_loop_in_one_dimension.ipynb), Gaussian process posterior covariance, Expected Improvement  
 # **Estimated Study Time:** 65 minutes
 #
 # ---
@@ -15,23 +15,23 @@
 #
 # ### Learning Objectives
 # By the end of this chapter, you will be able to:
-# - **Conceptual & Mathematical:** Formulate multipoint Expected Improvement [$q$-EI], sequential GP fantasization (Kriging Believer and Constant Liar), and Lipschitz Local Penalization, including the below-incumbent bound $m_{\min}$ and the softplus positivity map required for signed acquisitions such as LCB.
-# - **Algorithmic:** Implement joint Cholesky Monte Carlo $q$-EI and González local penalization from scratch in NumPy and verify them against closed-form single-point limits and `engbayesopt.acquisition`.
+# - **Conceptual & Mathematical:** Formulate multipoint Expected Improvement $(q\text{-EI})$, sequential GP fantasization (Kriging Believer and Constant Liar), and Lipschitz Local Penalization, including the below-incumbent bound $m_{\min}$ and the softplus positivity map required for signed acquisitions such as LCB.
+# - **Algorithmic:** Implement joint Cholesky Monte Carlo $q\text{-EI}$ and González local penalization from scratch in NumPy and verify them against closed-form single-point limits and `engbayesopt.acquisition`.
 # - **Verification & Engineering Application:** Construct well-conditioned 2-D batch acquisition maps on the Branin benchmark without ARD lengthscale collapse, quantify the information price of synchronous parallelism $(q \in \{1, 2, 4\})$, and simulate an asynchronous multi-worker queue in wall-clock time.
 
 # %% [markdown]
 # ## 2. Physical Principles and Mathematical Formulation
 #
-# ### 2.1 Multipoint Expected Improvement [$q$-EI]
-# Suppose $n$ observations $\mathcal{D}_n = \{(\mathbf{x}_i, y_i)\}_{i=1}^n$ have been collected for a minimization objective $f : \mathcal{X} \subset \mathbb{R}^d \to \mathbb{R}$, with incumbent best value $f_{\min} = \min_{1 \le i \le n} y_i$ (or the minimum posterior mean under observation noise). When $q$ workers evaluate a candidate batch $\mathbf{X}_{1:q} = [\mathbf{x}^{(1)}, \dots, \mathbf{x}^{(q)}]^{\top} \in \mathbb{R}^{q \times d}$ concurrently, only the best outcome among the $q$ parallel runs improves upon the incumbent. Taking the expectation over the joint $q$-dimensional Gaussian posterior $\mathbf{f}(\mathbf{X}_{1:q}) \mid \mathcal{D}_n \sim \mathcal{N}(\boldsymbol{\mu}_n(\mathbf{X}_{1:q}), \boldsymbol{\Sigma}_n(\mathbf{X}_{1:q}))$ yields multipoint Expected Improvement (Ginsbourger, Le Riche & Carraro 2010):
+# ### 2.1 Multipoint Expected Improvement (q-EI)
+# Suppose $n$ observations $\mathcal{D}_n = \{(\mathbf{x}_i, y_i)\}_{i=1}^n$ have been collected for a minimization objective $f : \mathcal{X} \subset \mathbb{R}^d \to \mathbb{R}$, with incumbent best value $f_{\min} = \min_{1 \le i \le n} y_i$ (or the minimum posterior mean under observation noise). When $q$ workers evaluate a candidate batch $\mathbf{X}_{1:q} = [\mathbf{x}^{(1)}, \dots, \mathbf{x}^{(q)}]^{\top} \in \mathbb{R}^{q \times d}$ concurrently, only the best outcome among the $q$ parallel runs improves upon the incumbent. Taking the expectation over the joint Gaussian posterior of dimension $q$, $\mathbf{f}(\mathbf{X}_{1:q}) \mid \mathcal{D}_n \sim \mathcal{N}(\boldsymbol{\mu}_n(\mathbf{X}_{1:q}), \boldsymbol{\Sigma}_n(\mathbf{X}_{1:q}))$, yields multipoint Expected Improvement (Ginsbourger, Le Riche & Carraro 2010):
 #
 # $$\operatorname{q-EI}(\mathbf{X}_{1:q}) = \mathbb{E}\left[\max\left(0, f_{\min} - \min_{j \in \{1,\dots,q\}} f(\mathbf{x}^{(j)})\right) \mid \mathcal{D}_n\right]$$
 #
-# Writing $\boldsymbol{\Sigma}_n(\mathbf{X}_{1:q}) + \varepsilon \mathbf{I}_q = \mathbf{L}\mathbf{L}^{\top}$ via Cholesky factorization (with small diagonal jitter $\varepsilon \approx 10^{-9}$ for numerical positive definiteness when candidates approach one another), $M$ joint posterior draws $\mathbf{f}^{(m)} = \boldsymbol{\mu}_n(\mathbf{X}_{1:q}) + \mathbf{L}\mathbf{z}^{(m)}$ with $\mathbf{z}^{(m)} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_q)$ provide the unbiased Monte Carlo estimator
+# Writing $\boldsymbol{\Sigma}_n(\mathbf{X}_{1:q}) + \varepsilon s \mathbf{I}_q = \mathbf{L}\mathbf{L}^{\top}$ via Cholesky factorization (with small scale-matched diagonal jitter $\varepsilon \approx 10^{-9}$ and $s = \max(1, \max_j k(\mathbf{x}^{(j)}, \mathbf{x}^{(j)}))$ for numerical positive definiteness when candidates approach one another), $M$ joint posterior draws $\mathbf{f}^{(m)} = \boldsymbol{\mu}_n(\mathbf{X}_{1:q}) + \mathbf{L}\mathbf{z}^{(m)}$ with $\mathbf{z}^{(m)} \sim \mathcal{N}(\mathbf{0}, \mathbf{I}_q)$ provide the unbiased Monte Carlo estimator
 #
 # $$\widehat{\operatorname{q-EI}}_M(\mathbf{X}_{1:q}) = \frac{1}{M}\sum_{m=1}^M \max\left(0, f_{\min} - \min_{1 \le j \le q} f_j^{(m)}\right)$$
 #
-# Because $\max(0, f_{\min} - \min_j f_j) = \max_j \max(0, f_{\min} - f_j)$, $q$-EI is monotone non-decreasing and submodular-like in batch size: for any batch,
+# Because $\max(0, f_{\min} - \min_j f_j) = \max_j \max(0, f_{\min} - f_j)$, $q\text{-EI}$ is monotone non-decreasing and submodular-like in batch size: for any batch,
 #
 # $$\max_{1 \le j \le q} \operatorname{EI}(\mathbf{x}^{(j)}) \le \operatorname{q-EI}(\mathbf{X}_{1:q}) \le \sum_{j=1}^q \operatorname{EI}(\mathbf{x}^{(j)})$$
 #
@@ -65,15 +65,15 @@
 # %% [markdown]
 # ## 3. Inside the Algorithm: Step-by-Step Verification and Numerical Watch-Outs
 #
-# Before invoking `bayesopt.maximize_acquisition` with `pending` points, we implement joint Cholesky Monte Carlo $q$-EI and González local penalization directly in NumPy on a 12-point Latin hypercube GP fit of the 2-D Branin function. We verify three invariants:
-# 1. For $q = 1$, Monte Carlo $q$-EI converges to analytic single-point Expected Improvement within sampling error $O(M^{-1/2})$, and for $q = 4$ matches `acquisition.q_ei_mc` identically under a shared random seed.
+# Before invoking `bayesopt.maximize_acquisition` with `pending` points, we implement joint Cholesky Monte Carlo $q\text{-EI}$ and González local penalization directly in NumPy on a 12-point Latin hypercube GP fit of the 2-D Branin function. We verify three invariants:
+# 1. For $q = 1$, Monte Carlo $q\text{-EI}$ converges to analytic single-point Expected Improvement within sampling error $O(M^{-1/2})$, and for $q = 4$ matches `acquisition.q_ei_mc` identically under a shared random seed.
 # 2. Evaluating four near-duplicate copies of the EI peak adds negligible joint improvement compared to a diversified 4-point batch, while the diversified batch satisfies the submodular sandwich $\max_j \operatorname{EI}(\mathbf{x}^{(j)}) < \operatorname{q-EI}(\mathbf{X}_{1:4}) < \sum_j \operatorname{EI}(\mathbf{x}^{(j)})$.
 # 3. Our from-scratch local penalizer matches `acquisition.local_penalizer` to machine precision $(< 10^{-12})$, and applying `np.logaddexp(0.0, u)` prevents the sign-inversion pathology when penalizing negative LCB utilities.
 #
 # > **Numerical Watch-Outs:**
 # > - **ARD lengthscale collapse on very small initial designs:** Fitting an anisotropic 2-D Matérn-5/2 kernel on $n \le 8$ points can collapse one ARD lengthscale to $\ell_k \ll 0.05$ or stretch the other to $\ell_k \gg 5$, turning 2-D acquisition contours into 1-D stripes. Using $n_{\text{init}} \ge 12$ Latin hypercube points in 2-D stabilizes both ARD lengthscales.
-# > - **Covariance singularity for near-duplicate batch points:** When two rows of $\mathbf{X}_{1:q}$ approach within $10^{-7}$, $\boldsymbol{\Sigma}_n(\mathbf{X}_{1:q})$ becomes numerically rank-deficient; adding diagonal jitter $10^{-9}\mathbf{I}_q$ before `np.linalg.cholesky` prevents `LinAlgError`.
-# > - **Signed acquisition inversion:** Never multiply raw $-\operatorname{LCB}(\mathbf{x}) = -\mu(\mathbf{x}) + \kappa\sigma(\mathbf{x})$ by $\varphi(\mathbf{x}) \in (0, 1]$ without first mapping $\mathbb{R} \to (0, \infty)$ via softplus `np.logaddexp(0.0, val)`.
+# > - **Covariance singularity for near-duplicate batch points:** When two rows of $\mathbf{X}_{1:q}$ approach within $10^{-7}$, $\boldsymbol{\Sigma}_n(\mathbf{X}_{1:q})$ becomes numerically rank-deficient; symmetrizing $\boldsymbol{\Sigma}_n$ and adding scale-matched diagonal jitter $10^{-9} \max(1, \sigma_f^2) \mathbf{I}_q$ before `np.linalg.cholesky` prevents `LinAlgError`.
+# > - **Signed acquisition inversion:** Never multiply raw negated LCB $\alpha_{\text{LCB}}(\mathbf{x}) = -\mu(\mathbf{x}) + \kappa\sigma(\mathbf{x})$ by $\varphi(\mathbf{x}) \in (0, 1]$ without first mapping $\mathbb{R} \to (0, \infty)$ via softplus `np.logaddexp(0.0, val)`.
 
 # %%
 from engbayesopt import acquisition as acq, bayesopt as bo, benchmarks as bm, special
@@ -95,7 +95,9 @@ def q_ei_scratch(model, U_batch, best_val, rng, n_mc=512, jitter=1e-9):
     """Joint posterior Cholesky Monte Carlo q-EI from scratch."""
     Ub = np.atleast_2d(np.asarray(U_batch, float))
     pred = model.predict(Ub, full_cov=True)
-    L_chol = np.linalg.cholesky(pred["cov"] + jitter * np.eye(len(Ub)))
+    cov = 0.5 * (pred["cov"] + pred["cov"].T)
+    scale = max(1.0, float(np.max(model.kernel.diag(Ub))), float(np.max(np.diag(cov))))
+    L_chol = np.linalg.cholesky(cov + (jitter * scale) * np.eye(len(Ub)))
     Z = rng.standard_normal((len(Ub), n_mc))
     draws = pred["mean"] + (L_chol @ Z).T
     return float(np.mean(np.maximum(best_val - np.min(draws, axis=1), 0.0)))
@@ -207,42 +209,49 @@ log_ei_pen = np.log10(ei_pen + 1e-8).reshape(XX1.shape)
 X_batch_phys = bm.from_unit(B_lp, branin_spec["bounds"])
 
 levels = np.linspace(-6.0, 0.0, 19)
+pill_bbox = {"boxstyle": "round,pad=0.18", "facecolor": "white", "edgecolor": "none", "alpha": 0.86}
 fig, axes = figure(1, 2, width=7.2, height=3.2)
 
 cf0 = axes[0].contourf(XX1, XX2, log_ei_unpen, levels=levels, cmap=JOSEY_CMAP, extend="both")
-axes[0].scatter(X_init[:, 0], X_init[:, 1], c="white", edgecolor="black", s=26, lw=0.8, zorder=3, label="12 LHS obs.")
+axes[0].scatter(
+    X_init[:, 0], X_init[:, 1], c="white", edgecolor="black", s=26, lw=0.8, zorder=3, clip_on=False, label="12 LHS obs."
+)
 axes[0].scatter(
     X_batch_phys[0, 0], X_batch_phys[0, 1], marker="*", c=COLORS["carmine"], edgecolor="white",
-    s=120, lw=0.7, zorder=4, label="Batch point 1",
+    s=120, lw=0.7, zorder=4, clip_on=False, label="Batch point 1",
 )
 cb0 = fig.colorbar(cf0, ax=axes[0], pad=0.02)
+cb0.set_ticks([-6, -4, -2, 0])
 cb0.set_label(r"$\log_{10}(\mathrm{EI} + 10^{-8})$")
 axes[0].set_xlabel(r"$x_1$ (physical coordinate)")
 axes[0].set_ylabel(r"$x_2$ (physical coordinate)")
 axes[0].set_title("Unpenalized Expected Improvement")
 axes[0].legend(loc="upper right", fontsize=7.8)
-panel_label(axes[0], "(a)")
+panel_label(axes[0], "(a)", bbox=pill_bbox)
 
 cf1 = axes[1].contourf(XX1, XX2, log_ei_pen, levels=levels, cmap=JOSEY_CMAP, extend="both")
-axes[1].scatter(X_init[:, 0], X_init[:, 1], c="white", edgecolor="black", s=26, lw=0.8, zorder=3, label="12 LHS obs.")
+axes[1].scatter(
+    X_init[:, 0], X_init[:, 1], c="white", edgecolor="black", s=26, lw=0.8, zorder=3, clip_on=False, label="12 LHS obs."
+)
 axes[1].scatter(
     X_batch_phys[:, 0], X_batch_phys[:, 1], marker="D", c=COLORS["carmine"], edgecolor="white",
-    s=46, lw=0.8, zorder=4, label="Pending batch (q=4)",
+    s=46, lw=0.8, zorder=4, clip_on=False, label="Pending batch (q=4)",
 )
 for idx_b, (bx, by) in enumerate(X_batch_phys, start=1):
     dx_off = -0.75 if bx > 8.0 else 0.35
-    dy_off = 0.45 if by < 13.0 else -0.85
+    dy_off = 0.45 if by < 12.0 else -0.95
     axes[1].annotate(
         str(idx_b), (bx, by), xytext=(bx + dx_off, by + dy_off),
         fontsize=8.5, fontweight="bold", color="black",
     )
 cb1 = fig.colorbar(cf1, ax=axes[1], pad=0.02)
+cb1.set_ticks([-6, -4, -2, 0])
 cb1.set_label(r"$\log_{10}(\widetilde{\mathrm{EI}} + 10^{-8})$")
 axes[1].set_xlabel(r"$x_1$ (physical coordinate)")
 axes[1].set_ylabel(r"$x_2$ (physical coordinate)")
 axes[1].set_title("Penalized EI After Selecting q = 4")
 axes[1].legend(loc="upper right", fontsize=7.8)
-panel_label(axes[1], "(b)")
+panel_label(axes[1], "(b)", bbox=pill_bbox)
 
 show_figure(fig, "ch10_batch_penalization")
 
@@ -348,14 +357,14 @@ print(
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
-# - **Figure 1 (`ch10_batch_penalization`):** Both panels show exact 2-D GP acquisition contours over physical Branin coordinates $x_1 \in [-5, 10]$ and $x_2 \in [0, 15]$ fitted to the same 12-point Latin hypercube (open white circles). Panel **(a)** plots $\log_{10}(\operatorname{EI}(\mathbf{x}) + 10^{-8})$ prior to batch penalization, with the red star marking the first batch proposal $\mathbf{x}^{(1)}$. Panel **(b)** plots $\log_{10}(\widetilde{\operatorname{EI}}(\mathbf{x}) + 10^{-8})$ after multiplying by $\prod_{j=1}^4 \varphi(\mathbf{x}; \mathbf{x}^{(j)})$ for all four chosen batch points [numbered diamonds $1\text{--}4$]: each pending candidate carves a smooth low-acquisition exclusion basin of radius $r_j = (\mu(\mathbf{x}^{(j)}) - m_{\min})/L$, forcing subsequent proposals into distinct Branin valleys rather than piling onto point 1.
+# - **Figure 1 (`ch10_batch_penalization`):** Both panels show exact 2-D GP acquisition contours over physical Branin coordinates $x_1 \in [-5, 10]$ and $x_2 \in [0, 15]$ fitted to the same 12-point Latin hypercube (open white circles). Panel **(a)** plots $\log_{10}(\operatorname{EI}(\mathbf{x}) + 10^{-8})$ prior to batch penalization, with the red star marking the first batch proposal $\mathbf{x}^{(1)}$. Panel **(b)** plots $\log_{10}(\widetilde{\operatorname{EI}}(\mathbf{x}) + 10^{-8})$ after multiplying by $\prod_{j=1}^4 \varphi(\mathbf{x}; \mathbf{x}^{(j)})$ for all four chosen batch points (numbered diamonds 1–4): each pending candidate carves a smooth low-acquisition exclusion basin of radius $r_j = (\mu(\mathbf{x}^{(j)}) - m_{\min})/L$, forcing subsequent proposals into distinct Branin valleys rather than piling onto point 1.
 # - **Figure 2 (`ch10_parallel_regret`):** Panel **(a)** plots median simple regret across 4 random seeds against *evaluation count* after the 8-point initial design (vertical dashed line): at fixed evaluation count, $q = 1$ achieves slightly lower regret per evaluation than $q = 4$ because every sequential query benefits from the immediate posterior update of its predecessor. Panel **(b)** plots simple regret against *wall-clock hours* when evaluation durations vary randomly over $[0.5, 2.0]\text{ h}$: three asynchronous workers guided by local penalization finish 24 sequential queries in less than 45% of the single-worker wall-clock time while reaching $< 10^{-2}$ simple regret.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
 #
 # ### Key Takeaways
-# 1. **Redundancy vs. joint utility:** Selecting the top-$q$ points of a single acquisition surface clusters evaluations inside a single correlation length $\ell$. True parallel expected improvement $\operatorname{q-EI}(\mathbf{X}_{1:q})$ rewards batches whose joint posterior distribution maximizes $\mathbb{E}[\max(0, f_{\min} - \min_j f(\mathbf{x}^{(j)}))]$.
+# 1. **Redundancy vs. joint utility:** Selecting the top $q$ points of a single acquisition surface clusters evaluations inside a single correlation length $\ell$. True parallel expected improvement $\operatorname{q-EI}(\mathbf{X}_{1:q})$ rewards batches whose joint posterior distribution maximizes $\mathbb{E}[\max(0, f_{\min} - \min_j f(\mathbf{x}^{(j)}))]$.
 # 2. **Fantasization vs. local penalization:** Kriging Believer and Constant Liar update the GP Cholesky factor with fantasized targets $\hat{y}^{(j)}$, whereas González local penalization avoids GP refits altogether by multiplying a strictly positive utility by $\varphi(\mathbf{x}; \mathbf{x}^{(j)}) = \Phi((L\lVert \mathbf{x} - \mathbf{x}^{(j)}\rVert_2 - (\mu(\mathbf{x}^{(j)}) - m_{\min}))/\sigma(\mathbf{x}^{(j)}))$.
 # 3. **Asynchronous scalability:** Conditioning local penalization on the currently active worker set `pending` naturally handles variable evaluation times without barrier synchronization stalls.
 #
@@ -364,13 +373,13 @@ print(
 # > **Answer:** When $\mu(\mathbf{x}^{(j)}) \le m_{\min}$, the exclusion radius $r_j = \max(\mu(\mathbf{x}^{(j)}) - m_{\min}, 0)/L$ vanishes. At $\mathbf{x} = \mathbf{x}^{(j)}$, $\varphi(\mathbf{x}^{(j)}; \mathbf{x}^{(j)}) = \Phi(0) = 0.5$, and for any $\lVert \mathbf{x} - \mathbf{x}^{(j)} \rVert_2$ slightly larger than $\sigma(\mathbf{x}^{(j)})/L$, $\varphi$ rebounds rapidly toward $1$, allowing the next worker in the same batch to re-select virtually the same point. Setting $m_{\min}$ below the lower confidence envelope keeps $\mu(\mathbf{x}^{(j)}) - m_{\min} > 0$ and $r_j > 0$.
 #
 # > **Question 2:** Why does negated LCB $\alpha(\mathbf{x}) = -\mu(\mathbf{x}) + \kappa\sigma(\mathbf{x})$ require the softplus map $g(u) = \ln(1 + e^u)$ prior to multiplying by $\varphi(\mathbf{x}) \in (0, 1]$, whereas $\operatorname{EI}(\mathbf{x})$ does not?  
-# > **Answer:** $\operatorname{EI}(\mathbf{x}) \ge 0$ everywhere, so multiplying by $\varphi \in (0, 1]$ monotonically lowers utility near pending points. By contrast, $-\mu(\mathbf{x}) + \kappa\sigma(\mathbf{x})$ can be negative across much of the domain; multiplying a negative number [say $-2.0$] by $\varphi = 0.01$ produces $-0.02 > -2.0$, turning the penalized exclusion zone into an artificial local maximum. Softplus maps $\mathbb{R} \to (0, \infty)$ monotonically, restoring valid multiplicative suppression.
+# > **Answer:** $\operatorname{EI}(\mathbf{x}) \ge 0$ everywhere, so multiplying by $\varphi \in (0, 1]$ monotonically lowers utility near pending points. By contrast, $\alpha_{\text{LCB}}(\mathbf{x}) = -\mu(\mathbf{x}) + \kappa\sigma(\mathbf{x})$ can be negative across much of the domain; multiplying a negative number such as ${-2.0}$ by $\varphi = 0.01$ produces ${-0.02 > -2.0}$, turning the penalized exclusion zone into an artificial local maximum. Softplus maps $\mathbb{R} \to (0, \infty)$ monotonically, restoring valid multiplicative suppression.
 
 # %% [markdown]
 # ## 6. Exercises
 #
 # Complete worked solutions with self-verifying assertions and figures are provided in [Worked Solutions](../solutions/10_solutions.ipynb).
 #
-# 1. **Price of Parallelism on 3-D Hartmann:** Run `bayesopt.optimize` (`refit_every=4`) on `benchmarks.CATALOG["hartmann3"]` at fixed total budget $N = 24$ evaluations [$n_{\text{init}} = 8$ plus $16 / q$ rounds] for batch sizes $q \in \{2, 4, 8\}$ across 3 random seeds (`R(100)` through `R(102)`). Quantify how median simple regret scales with $q$ vs. number of feedback rounds $16 / q$.
-# 2. **Constant Liar Variants (`min`, `mean`, `max`):** Implement a batch-of-4 sequential fantasizer on 2-D Branin [$n_{\text{init}} = 8$, 4 rounds of $q = 4$, 24 total evaluations] comparing optimistic Constant Liar $(\hat{y} = y_{\min})$, Kriging Believer $(\hat{y} = \mu(\mathbf{x}^{(j)}))$, and pessimistic Constant Liar $(\hat{y} = y_{\max})$ across 8 seeds (`R(200)` through `R(207)`), keeping kernel hyperparameters fixed within each inner fantasy round (`optimize=False`). Compare median final regret and mean within-batch minimum pairwise distance.
-# 3. **Joint Cholesky Monte Carlo $q$-EI and Correlation Monotonicity:** Implement joint posterior Monte Carlo $q$-EI from scratch for a two-point batch $\mathbf{X}_{1:2} = [\mathbf{x}^{(1)}, \mathbf{x}^{(2)}]^{\top}$ on a fitted 1-D Forrester GP. Sweep $\mathbf{x}^{(2)}$ through $\mathbf{x}^{(1)}$ and verify quantitatively that $\operatorname{q-EI}(\{\mathbf{x}^{(1)}, \mathbf{x}^{(1)}\}) = \operatorname{EI}(\mathbf{x}^{(1)})$ when the two points coincide and approaches $\operatorname{EI}(\mathbf{x}^{(1)}) + \operatorname{EI}(\mathbf{x}^{(2)})$ only when posterior correlation vanishes and improvement events rarely overlap.
+# 1. **Price of Parallelism on 3-D Hartmann:** Run `bayesopt.optimize` (`refit_every=4`) on `benchmarks.CATALOG["hartmann3"]` at fixed total budget $N = 24$ evaluations (using $n_{\text{init}} = 8$ plus $16 / q$ feedback rounds) for batch sizes $q \in \{2, 4, 8\}$ across 3 random seeds (`R(100)` through `R(102)`). Quantify how median simple regret scales with $q$ vs. number of feedback rounds $16 / q$.
+# 2. **Constant Liar Variants (`min`, `mean`, `max`):** Implement a batch-of-4 sequential fantasizer on 2-D Branin (with $n_{\text{init}} = 8$, 4 rounds of $q = 4$, and 24 total evaluations) comparing optimistic Constant Liar $(\hat{y} = y_{\min})$, Kriging Believer $(\hat{y} = \mu(\mathbf{x}^{(j)}))$, and pessimistic Constant Liar $(\hat{y} = y_{\max})$ across 8 seeds (`R(200)` through `R(207)`), keeping kernel hyperparameters fixed within each inner fantasy round (`optimize=False`). Compare median final regret and mean within-batch minimum pairwise distance.
+# 3. **Joint Cholesky Monte Carlo $q\text{-EI}$ and Correlation Monotonicity:** Implement joint posterior Monte Carlo $q\text{-EI}$ from scratch for a two-point batch $\mathbf{X}_{1:2} = [\mathbf{x}^{(1)}, \mathbf{x}^{(2)}]^{\top}$ on a fitted 1-D Forrester GP. Sweep $\mathbf{x}^{(2)}$ through $\mathbf{x}^{(1)}$ and verify quantitatively that $\operatorname{q-EI}(\{\mathbf{x}^{(1)}, \mathbf{x}^{(1)}\}) = \operatorname{EI}(\mathbf{x}^{(1)})$ when the two points coincide and approaches $\operatorname{EI}(\mathbf{x}^{(1)}) + \operatorname{EI}(\mathbf{x}^{(2)})$ only when posterior correlation vanishes and improvement events rarely overlap.

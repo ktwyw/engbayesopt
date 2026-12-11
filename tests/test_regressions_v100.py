@@ -12,6 +12,7 @@ from scipy import stats
 
 from engbayesopt import acquisition as acq
 from engbayesopt import (
+    baselines,
     bayesopt,
     constraints,
     datasets,
@@ -209,7 +210,7 @@ def test_m2_m3_scale_invariance_constraints_and_ehvi():
 
 
 def test_m4_mes_smooth_extreme_tail():
-    """MES Mills'-ratio asymptotic smoothly joins the exact formula across gamma = -6."""
+    """MES Mills'-ratio asymptotic smoothly joins the exact formula across gamma = -10 (< 1e-6 splice residual)."""
     X = np.array([[0.2], [0.8]])
     y = np.array([0.0, 1.0])
     m = gpm.GP(kn.RBF(0.3), noise=1e-8, fit_noise=False).fit(X, y, optimize=False)
@@ -217,6 +218,16 @@ def test_m4_mes_smooth_extreme_tail():
     scores = acq.max_value_entropy_lite(m, cand, rng=R(5), n_samples=12)
     assert np.all(np.isfinite(scores))
     assert np.all(scores >= 0.0)
+
+    # Direct continuity & monotonicity check across the gamma = -15 splice:
+    g_plus = -14.999999
+    Phi_p = special.norm_cdf(g_plus)
+    exact_p = g_plus * special.norm_pdf(g_plus) / (2.0 * Phi_p) - math.log(Phi_p)
+    t = 15.000001
+    inv2 = 1.0 / (t * t)
+    asym_m = math.log(t) + 0.5 * math.log(2.0 * math.pi) - 0.5 + 2.0 * inv2 - 7.5 * inv2**2 + (148.0 / 3.0) * inv2**3
+    assert asym_m > exact_p
+    assert abs(asym_m - exact_p) < 1e-6
 
 
 def test_m6_constrained_all_infeasible_returns_least_infeasible():
@@ -303,7 +314,109 @@ def test_pure_numpy_import_does_not_load_matplotlib():
     code = (
         "import sys, engbayesopt; "
         "assert 'matplotlib' not in sys.modules and 'cycler' not in sys.modules; "
-        "assert engbayesopt.__version__ == '1.0.0'"
+        "assert engbayesopt.__version__ == '1.1.0'"
     )
     proc = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert proc.returncode == 0
+
+
+def test_v110_ncf_nct_and_special_domain_guards():
+    """ncf_cdf handles large noncentrality lam > 400; nct_cdf handles nu < 1 and deep noncentrality."""
+    assert special.ncf_cdf(200.0, 3.0, 20.0, 500.0) == pytest.approx(
+        float(stats.ncf.cdf(200.0, 3.0, 20.0, 500.0)), abs=1e-11
+    )
+    assert special.nct_cdf(0.0, 0.2, 0.0) == pytest.approx(0.5, abs=1e-13)
+    assert special.nct_cdf(1.5, 0.2, 0.8) == pytest.approx(float(stats.nct.cdf(1.5, 0.2, 0.8)), abs=1e-8)
+    assert special.nct_cdf(5.0, 2.0, 35.0) == pytest.approx(float(stats.nct.cdf(5.0, 2.0, 35.0)), rel=1e-4)
+
+    # Vectorised quantile calls:
+    qs = special.chi2_ppf([0.1, 0.9], 4.0)
+    assert qs.shape == (2,) and qs[0] < qs[1]
+
+    for fn, bad_args in (
+        (special.gammainc, (-0.5, 1.0)),
+        (special.gammaincc, (0.0, 1.0)),
+        (special.betainc, (-0.5, 1.0, 0.5)),
+        (special.ks_sf, (0.2, 0)),
+        (special.nct_cdf, (0.5, -1.0, 1.0)),
+        (special.ncf_cdf, (1.0, 2.0, 5.0, -0.1)),
+    ):
+        with pytest.raises(ValueError):
+            fn(*bad_args)
+
+
+def test_v110_multifidelity_strict_budget_and_nelder_mead_caps():
+    """optimize_two_fidelity strictly obeys budget; nelder_mead strictly obeys max_evals and escapes upper bounds."""
+    for bud in (35.0, 42.0):
+        r = multifidelity.optimize_two_fidelity(
+            bm.forrester_low,
+            bm.forrester,
+            [(0.0, 1.0)],
+            (3.0, 10.0),
+            budget=bud,
+            n_init=(4, 2),
+            rng=R(0),
+            n_cand=200,
+        )
+        assert r["spent"] <= bud + 1e-12
+    with pytest.raises(ValueError):
+        multifidelity.optimize_two_fidelity(
+            bm.forrester_low, bm.forrester, [(0.0, 1.0)], (1.0, 10.0), budget=20.0, n_init=(8, 3), rng=R(0)
+        )
+
+    b = bm.CATALOG["hartmann6"]
+    runs = [baselines.nelder_mead(b["f"], b["bounds"], rng=R(s), max_evals=30, n_restarts=3)["y"] for s in range(5)]
+    assert [len(y_run) for y_run in runs] == [30, 30, 30, 30, 30]
+    summary = diagnostics.regret_summary(runs, b["fmin"])
+    assert len(summary["median"]) == 30
+
+    nm_upper = optim.nelder_mead(lambda x: float(np.sum(x**2)), np.array([1.0, 1.0]), bounds=[(0.0, 1.0), (0.0, 1.0)])
+    assert nm_upper["fun"] < 1e-12
+
+
+def test_v110_gp_kernels_lbfgs_and_simplex_weights():
+    """ARD/Periodic input guards, large-alpha RationalQuadratic, 1-D/physical-scale GP, and Dirichlet(1) weights."""
+    with pytest.raises(ValueError):
+        kn.RBF([0.3, 0.5])(np.zeros((4, 1)))
+    with pytest.raises(ValueError):
+        kn.Periodic(active_dim=5)(np.zeros((1, 2)))
+    assert kn.Periodic(active_dim=-1)(np.zeros((3, 2))).shape == (3, 3)
+
+    Xt = np.linspace(0.0, 1.0, 6)[:, None]
+    assert np.allclose(kn.RationalQuadratic(0.4, 1.7, alpha=1e16)(Xt), kn.RBF(0.4, 1.7)(Xt), atol=1e-12)
+    assert kn.check_gradients(kn.RationalQuadratic(0.4, 1.7, alpha=1e5), Xt) < 1e-6
+
+    m1 = gpm.GP(kn.RBF(0.3), mean=5.0)
+    prior_draws = m1.sample(np.linspace(0.0, 1.0, 12), n=200, rng=R(2))
+    assert abs(float(np.mean(prior_draws)) - 5.0) < 0.25
+    with pytest.raises(ValueError):
+        gpm.GP(mean=True)
+    with pytest.raises(ValueError):
+        gpm.GP(mean=float("nan"))
+
+    X_phys = np.linspace(0.0, 1.0, 16)[:, None]
+    y_phys = 1e4 * np.sin(3.0 * X_phys[:, 0])
+    m_phys = gpm.GP(kn.RBF(0.3, 1.0), noise=1.0).fit(X_phys, y_phys, rng=R(0))
+    assert m_phys.kernel.variance > 1e6
+    assert m_phys.predict(np.linspace(0.0, 1.0, 9))["mean"].shape == (9,)
+    assert m_phys.sample(np.linspace(0.0, 1.0, 9), 2, rng=R(1)).shape == (2, 9)
+    assert m_phys.predict_grad([[0.4]])["dmean"].shape == (1,)
+
+    # Uniform simplex weights on k=2 must give uniform marginal on [0, 1] (mean ~0.5, variance ~1/12 = 0.08333):
+    W = np.array([multiobjective.random_weights(2, R(1000 + i))[0] for i in range(2000)])
+    assert abs(float(np.var(W)) - 1.0 / 12.0) < 0.01
+
+    # 1-D C0 support in optimize_constrained and stop_tol guard for non-EI:
+    rc1 = constraints.optimize_constrained(
+        lambda x: float(x[0] ** 2),
+        [lambda x: float(x[0] - 0.5)],
+        [(0.0, 1.0)],
+        X0=np.array([[0.2], [0.8]]),
+        y0=np.array([0.04, 0.64]),
+        C0=np.array([-0.3, 0.3]),
+        n_iter=1,
+        rng=R(4),
+    )
+    assert rc1["C"].shape == (3, 1)
+    with pytest.raises(ValueError):
+        bayesopt.optimize(lambda x: float(x[0] ** 2), [(0.0, 1.0)], n_init=3, n_iter=2, kind="pi", stop_tol=1e-3)
