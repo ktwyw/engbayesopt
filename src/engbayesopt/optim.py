@@ -112,7 +112,9 @@ def multistart(fun_grad, starts, bounds=None, **kw) -> dict:
     return best
 
 
-def nelder_mead(fun, x0, bounds=None, max_iter: int = 2000, tol: float = 1e-10, step: float = 0.1) -> dict:
+def nelder_mead(
+    fun, x0, bounds=None, max_iter: int = 2000, tol: float = 1e-10, step: float = 0.1, max_evals: int | None = None
+) -> dict:
     """Nelder-Mead simplex minimiser (reflection, expansion, contraction, shrink), with bounds by projection."""
     if max_iter < 0:
         raise ValueError("max_iter must be >= 0")
@@ -131,6 +133,8 @@ def nelder_mead(fun, x0, bounds=None, max_iter: int = 2000, tol: float = 1e-10, 
     evals = n + 1
     nit = 0
     for _it in range(max_iter):
+        if max_evals is not None and evals >= max_evals:
+            break
         order = np.argsort(vals)
         pts = [pts[i] for i in order]
         vals = [vals[i] for i in order]

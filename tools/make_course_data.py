@@ -6,10 +6,12 @@ catalyst_pareto.csv     25 catalyst runs with conversion and cost (two objective
 hyperparam_log.csv      40 logged hyperparameter trials (learning rate, batch size, dropout, validation loss, status); a few diverged.
 """
 
+import sys
 from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from engbayesopt import bayesopt, models
 from engbayesopt import benchmarks as bm
 
@@ -22,7 +24,7 @@ def write(name, header, columns, rows, nd=4):
     lines = [f"# {h}" for h in header] + [",".join(columns)]
     for r in rows:
         lines.append(",".join(f"{v:.{nd}f}" if isinstance(v, float) else str(v) for v in r))
-    (OUT / name).write_text("\n".join(lines) + "\n")
+    (OUT / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"{name:<24}{len(rows):4d} rows")
 
 

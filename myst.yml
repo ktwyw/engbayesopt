@@ -28,6 +28,8 @@ project:
     - CHANGELOG.md
     - CONTRIBUTING.md
     - DATA_LICENSE.md
+    - notebooks/README.md
+    - solutions/README.md
     - _build/**
   toc:
     - file: docs/intro.md
