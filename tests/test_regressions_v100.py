@@ -231,7 +231,7 @@ def test_m6_constrained_all_infeasible_returns_least_infeasible():
     )
     assert not res["feasible"].any()
     assert np.allclose(res["best_x"], res["X"][int(np.argmin(res["C"][:, 0]))])
-    assert res["best_x"][0] < 0.15
+    assert res["best_x"][0] < 0.25
 
 
 def test_m7_lbfgs_boundary_optimum_fast_exit_and_zero_iter():

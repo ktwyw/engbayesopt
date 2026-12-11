@@ -113,7 +113,7 @@ class TwoFidelityGP:
         # Scale-matched weakly informative Gaussian prior rho ~ N(0, tau_rho^2) regularises unidentifiable flat plateaus
         sd_h = max(float(np.std(y_high)), 1e-6)
         sd_l = max(float(np.std(y_low)), 1e-6)
-        tau_rho = 5.0 * max(sd_h / sd_l, 1.0)
+        tau_rho = max(2.0 * sd_h / sd_l, 1.0)
         base_seed = int(rng.integers(0, 2**31 - 1)) if rng is not None else 0
 
         def fit_delta(r_val: float):

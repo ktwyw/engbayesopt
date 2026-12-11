@@ -248,8 +248,8 @@ Checks are stratified into three verification tiers:
 
 | Check | Reference / Bound | `engbayesopt` | Target / Threshold | Result |
 |---|---|---:|---:|:-:|
-| Nelder-Mead simple regret on Branin (60 evals) | <= 0.05 | 5.26206845e-07 | 0.05 | pass |
-| CMA-ES-lite worst-of-3 regret on 3-D sphere (200 evals) | <= 0.05 | 0.001096786743 | 0.05 | pass |
+| Nelder-Mead simple regret on Branin (60 evals) | <= 0.05 | 2.220805795e-07 | 0.05 | pass |
+| CMA-ES-lite worst-of-3 regret on 3-D sphere (200 evals) | <= 0.05 | 5.011955057e-05 | 0.05 | pass |
 
 ### Constrained optimisation
 
