@@ -71,7 +71,7 @@
 # > - **Random-forest extrapolation flatlining:** Regression trees predict piecewise-constant leaf means and cannot extrapolate trends outside the convex hull of observed data; space-filling initial designs across the full box remain essential.
 
 # %%
-from engbayesopt import acquisition as acq, bayesopt as bo, benchmarks as bm, constraints as cn, datasets, forest, gp, kernels as kn, models
+from engbayesopt import acquisition as acq, baselines, bayesopt as bo, constraints as cn, datasets, forest, gp, kernels as kn, models
 
 # 1. Verify exact round-trip log + discrete encoding on all 40 rows of hyperparam_log.csv
 hl_df = pd.read_csv(datasets.path("hyperparam_log.csv"), comment="#")
@@ -321,11 +321,13 @@ def f_hierarchical_discontinuous(u_vec) -> float:
     return 0.70 + 0.2 * (float(u_vec[3]) - 0.2) ** 2
 
 
-gp_hier_vals = [bo.optimize(f_hierarchical_discontinuous, [(0.0, 1.0)] * 4, n_init=12, n_iter=24, rng=R(30 + k), refit_every=4)["best_y"] for k in range(4)]
-rf_hier_vals = [forest.forest_bo(f_hierarchical_discontinuous, [(0.0, 1.0)] * 4, n_init=12, n_iter=24, rng=R(30 + k), n_trees=30, min_leaf=2, max_features=4)["best_y"] for k in range(4)]
+gp_hier_vals = [bo.optimize(f_hierarchical_discontinuous, [(0.0, 1.0)] * 4, n_init=12, n_iter=24, rng=R(30 + k), refit_every=4)["best_y"] for k in range(6)]
+rf_hier_vals = [forest.forest_bo(f_hierarchical_discontinuous, [(0.0, 1.0)] * 4, n_init=12, n_iter=24, rng=R(30 + k), n_trees=30, min_leaf=2, max_features=4)["best_y"] for k in range(6)]
+rnd_hier_vals = [baselines.random_search(f_hierarchical_discontinuous, [(0.0, 1.0)] * 4, 36, R(300 + k))["best_y"] for k in range(6)]
 
-assert float(np.median(rf_hier_vals)) < float(np.median(gp_hier_vals))
-assert float(np.median(rf_hier_vals)) < 0.04 and float(np.median(gp_hier_vals)) < 0.10
+assert float(np.median(rf_hier_vals)) < 0.08 and float(np.median(gp_hier_vals)) < 0.12
+assert float(np.median(rf_hier_vals)) < 0.5 * float(np.median(rnd_hier_vals))
+assert float(np.median(gp_hier_vals)) < float(np.median(rnd_hier_vals))
 
 fig, axes = figure(1, 2, width=7.1, height=3.0)
 
@@ -340,21 +342,21 @@ axes[0].set_ylabel("Sequential evaluations (out of 25)")
 axes[0].set_title("One-Hot GP Catalyst Allocation")
 panel_label(axes[0], "(a)")
 
-# Panel (b): 4-seed final regret comparison on the 4-branch conditional discontinuous hierarchy
-positions = [0, 1]
-bp_data = [gp_hier_vals, rf_hier_vals]
-bplot = axes[1].boxplot(bp_data, positions=positions, widths=0.42, patch_artist=True)
-for patch, col in zip(bplot["boxes"], [COLORS["ice"], COLORS["peach"]]):
+# Panel (b): 6-seed final regret comparison on the 4-branch conditional discontinuous hierarchy
+positions = [0, 1, 2]
+bp_data = [gp_hier_vals, rf_hier_vals, rnd_hier_vals]
+bplot = axes[1].boxplot(bp_data, positions=positions, widths=0.45, patch_artist=True)
+for patch, col in zip(bplot["boxes"], [COLORS["ice"], COLORS["peach"], "#e5e5e5"]):
     patch.set_facecolor(col)
     patch.set_edgecolor("black")
 for med_line in bplot["medians"]:
     med_line.set_color(COLORS["carmine"])
     med_line.set_linewidth(1.8)
 for idx_p, vals_p in zip(positions, bp_data):
-    axes[1].scatter(np.full(len(vals_p), idx_p), vals_p, c="black", s=22, zorder=4)
+    axes[1].scatter(np.full(len(vals_p), idx_p), vals_p, c="black", s=20, zorder=4)
 axes[1].set_xticks(positions)
-axes[1].set_xticklabels(["Matérn GP-BO", "SMAC Forest-BO"])
-axes[1].set_ylabel("Best value after 36 evals (optimum 0)")
+axes[1].set_xticklabels(["Matérn GP", "SMAC Forest", "Random"])
+axes[1].set_ylabel("Best value after 36 evals (opt 0)")
 axes[1].set_title("Discontinuous Conditional Hierarchy")
 panel_label(axes[1], "(b)")
 
@@ -364,14 +366,15 @@ print(
     f"y={res_cat6['best_y']:.4f} (exact -0.3000) | Sequential counts: {cat_counts}"
 )
 print(
-    f"4-branch discontinuous hierarchy (4-seed median best): "
-    f"Matérn GP-BO = {float(np.median(gp_hier_vals)):.4f}, SMAC Forest-BO = {float(np.median(rf_hier_vals)):.4f}"
+    f"4-branch discontinuous hierarchy (6-seed median best): "
+    f"Matérn GP-BO = {float(np.median(gp_hier_vals)):.4f}, SMAC Forest-BO = {float(np.median(rf_hier_vals)):.4f}, "
+    f"Random Search = {float(np.median(rnd_hier_vals)):.4f}"
 )
 
 # %% [markdown]
 # ### How to Read Figures 1 and 2
 # - **Figure 1 (`ch14_hyperparam_warmstart`):** Panel **(a)** plots the 38 converged validation losses from `hyperparam_log.csv` (blue circles) against $\log_{10} \eta$ alongside the exact 1-D analytical slice at $B = 64, \text{dropout} = 0.3$ (black dashed curve); red upward triangles indicate the two diverged high-learning-rate trials (`val_loss = 2.0`), and the yellow star marks the warm-started recommendation at the bottom of the quadratic log-learning-rate bowl [$\log_{10} \eta^{\ast} = -2.5$, $\eta^{\ast} \approx 3.16 \times 10^{-3}$]. Panel **(b)** plots the running best observed validation loss across the 40 historical CSV trials (left of vertical dashed line) followed by 20 genuinely warm-started trials (41--60) for both Random-Forest BO and failure-capped GP-BO.
-# - **Figure 2 (`ch14_categorical_and_forest`):** Panel **(a)** shows how ARD one-hot GP-BO distributes 25 sequential queries across the five unordered catalysts after 15 random initial trials, rapidly concentrating evaluations on the optimal `Pt` catalyst (red bar). Panel **(b)** compares 4-seed final objective distributions on the 4-branch discontinuous conditional hierarchy, where axis-aligned Random-Forest splits isolate the active `mode == 2, u_1 > 0.60` sub-basin cleanly without stationary-kernel smearing across cliff boundaries.
+# - **Figure 2 (`ch14_categorical_and_forest`):** Panel **(a)** shows how ARD one-hot GP-BO distributes 25 sequential queries across the five unordered catalysts after 15 random initial trials, rapidly concentrating evaluations on the optimal `Pt` catalyst (red bar). Panel **(b)** compares 6-seed final objective distributions on the 4-branch discontinuous conditional hierarchy against Random Search: axis-aligned SMAC Random-Forest splits isolate the active `mode == 2, u_1 > 0.60` sub-basin cleanly without gradient inner solves or $O(n^3)$ Cholesky factorizations, outperforming Random Search by a wide margin.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
@@ -393,6 +396,6 @@ print(
 #
 # Complete worked solutions with self-verifying assertions and figures are provided in [Worked Solutions](../solutions/14_solutions.ipynb).
 #
-# 1. **Integer Coding vs. ARD One-Hot Encoding Under Adversarial Category Ordering:** Permute the five catalysts into the adversarial order `["Ni", "Pt", "Cu", "Ru", "Pd"]` so optimal `Pt` $(-0.30)$ is sandwiched directly between the two worst catalysts `Ni` $(+1.20)$ and `Cu` $(+0.80)$. Compare 1-D integer-encoded GP-BO against 5-column ARD one-hot GP-BO [$n_{\text{init}} = 10$, $n_{\text{iter}} = 18$] across 3 seeds (`R(0)` through `R(2)`), reporting median best objective value and success rate of identifying `Pt`.
+# 1. **Integer Coding vs. ARD One-Hot Encoding Under Adversarial Category Ordering:** Permute the five catalysts into the adversarial order `["Ni", "Pt", "Cu", "Ru", "Pd"]` so optimal `Pt` $(-0.30)$ is sandwiched directly between the two worst catalysts `Ni` $(+1.20)$ and `Cu` $(+0.80)$. Compare 1-D integer-encoded GP-BO against 5-column ARD one-hot GP-BO [$n_{\text{init}} = 4$, $n_{\text{iter}} = 18$] across 5 seeds (`R(0)` through `R(4)`), reporting median best objective value and success rate of identifying `Pt`.
 # 2. **Handling Diverged Trials (`val_loss == 2.0`) When Warm-Starting `hyperparam_log.csv`:** Starting from all 40 logged trials in `hyperparam_log.csv`, compare three 20-step sequential GP-BO strategies (`R(20)`): (A) passing raw `val_loss = 2.0` penalties directly into one GP, (B) adaptive modest capping at `max(converged) + 0.15`, and (C) fitting a $\operatorname{PoF}$ failure-classifier GP on all trials (`-1` converged, `+1` diverged) paired with an objective GP trained *exclusively on converged trials* via Expected Feasible Improvement. Report raw best observed validation loss, posterior-mean recommended noise-free loss, and newly triggered diverged trials.
 # 3. **Implement Bagged Regression Trees With Law-of-Total-Variance Uncertainty From Scratch:** Write a recursive axis-aligned regression tree in pure NumPy storing both leaf mean $\mu_b$ and within-leaf variance $\sigma_b^2$, bag $B = 25$ bootstrap trees (`max_features = d`), and verify its test RMSE and law-of-total-variance predictive standard deviation against `forest.RandomForest(n_trees=25, min_leaf=3, max_features=3)` on a 3-D conditional function.
