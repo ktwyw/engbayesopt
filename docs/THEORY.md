@@ -1,61 +1,93 @@
-# Theory notes
+# Mathematical Theory Notes
 
-What each module rests on, what the validation suite checks, and where to read more.
+This reference summarizes the exact mathematical formulations implemented across `src/engbayesopt/` and verified by `python docs/validate.py --strict`.
 
-## Gaussian processes (`kernels`, `gp`, `optim`)
+## 1. Gaussian-Process Regression (`kernels`, `gp`, `optim`)
 
-A Gaussian process is a prior over functions whose finite-dimensional marginals are normal with covariance
-k(x, x′). Conditioning on observations y = f(X) + ε with ε ~ N(0, σ²I) gives the posterior mean
-k(x, X)(K + σ²I)⁻¹y and variance k(x, x) − k(x, X)(K + σ²I)⁻¹k(X, x), computed through the Cholesky factor of
-K + σ²I. The kernel encodes the prior: the Matérn family's ν sets differentiability (1/2 rough, 5/2 the usual
-default, ∞ the squared exponential), the lengthscale the distance over which the function changes, the
-variance its amplitude; one lengthscale per input (automatic relevance determination) lets the data switch
-off inert inputs. Hyperparameters are chosen by maximising the log marginal likelihood
-−½ y′K⁻¹y − ½ log|K| − (n/2) log 2π, whose two terms trade fit against complexity; its gradient
-½ tr((αα′ − K⁻¹) ∂K/∂θ) with α = K⁻¹y costs no more than the likelihood itself, and the surface has local
-optima (an interpolating ridge at short lengthscales and zero noise), hence multi-start L-BFGS. Leave-one-out
-predictions follow in closed form from K⁻¹. *Rasmussen & Williams, Gaussian Processes for Machine Learning
-(2006), chapters 2, 4, 5; Nocedal & Wright, Numerical Optimization, chapter 7 for L-BFGS.*
+A Gaussian process $f \sim \mathcal{GP}(m_0, k)$ places a prior over functions $f : \mathcal{X} \to \mathbb{R}$ such that any finite collection of evaluations $\mathbf{f} = (f(\mathbf{x}_1), \dots, f(\mathbf{x}_n))^{\top}$ follows a multivariate normal distribution $\mathcal{N}(m_0 \mathbf{1}, \mathbf{K})$ with Gram matrix $K_{ij} = k(\mathbf{x}_i, \mathbf{x}_j)$.
 
-## Acquisition functions (`acquisition`, `bayesopt`)
+Given noisy observations $\mathbf{y} = \mathbf{f} + \boldsymbol{\varepsilon}$ with $\boldsymbol{\varepsilon} \sim \mathcal{N}(\mathbf{0}, \sigma_n^2 \mathbf{I})$, let $\mathbf{r} = \mathbf{y} - m_0 \mathbf{1}$ and factor the regularized covariance matrix via Cholesky decomposition:
 
-Given the posterior N(μ(x), σ²(x)) and an incumbent f*, expected improvement
-EI = (f* − μ)Φ(z) + σφ(z), z = (f* − μ)/σ, is the expectation of max(f* − f(x), 0); probability of improvement
-is Φ(z); the lower confidence bound μ − βσ has regret guarantees when β grows like log t (Srinivas et al.
-2010). EI's gradient −Φ(z)∇μ + φ(z)∇σ lets the acquisition be maximised by gradient methods from the best
-of a random candidate set, which is what keeps the inner problem tractable beyond two dimensions. Under
-noise the incumbent should be the smallest posterior mean at the observed points rather than the smallest
-observation (the winner's curse), and the final recommendation the point of smallest posterior mean.
-Thompson sampling evaluates the minimiser of a posterior draw; max-value entropy search (Wang & Jegelka
-2017) scores points by information about the optimal value; the knowledge gradient (Frazier et al. 2009) by
-the expected reduction of the minimum posterior mean. Batches use the Monte Carlo q-EI (Ginsbourger et al.
-2010), the Kriging believer, or local penalisation with a Lipschitz estimate (González et al. 2016).
-*Jones, Schonlau & Welch (1998); Shahriari et al., "Taking the human out of the loop" (2016); Frazier, "A
-tutorial on Bayesian optimization" (2018); Garnett, Bayesian Optimization (2023).*
+$$
+\mathbf{K}_y = \mathbf{K} + (\sigma_n^2 + \varepsilon_{\text{jit}})\mathbf{I} = \mathbf{L}\mathbf{L}^{\top}, \qquad \boldsymbol{\alpha} = \mathbf{L}^{-\top}\mathbf{L}^{-1}\mathbf{r}.
+$$
 
-## Extensions (`constraints`, `multiobjective`, `multifidelity`, `forest`)
+At any batch of test inputs $\mathbf{X}_{\ast}$ with cross-covariance $\mathbf{K}_{\ast} = k(\mathbf{X}, \mathbf{X}_{\ast})$ and $\mathbf{V} = \mathbf{L}^{-1}\mathbf{K}_{\ast}$, the exact conditional posterior is Gaussian with mean and latent covariance
 
-Unknown constraints c_j(x) ≤ 0 get their own GPs and the acquisition becomes EI times the product of the
-feasibility probabilities Φ(−μ_j/σ_j) (Gardner et al. 2014). With several objectives the goal is the Pareto
-front; the hypervolume dominated up to a reference point measures progress, and expected hypervolume
-improvement (Emmerich et al. 2006) is estimated here by Monte Carlo, while ParEGO (Knowles 2006)
-scalarises with random augmented-Tchebycheff weights and runs single-objective EI. Two fidelities are
-linked by the autoregressive model f_high = ρ f_low + δ (Kennedy & O'Hagan 2000), fitted recursively
-(Le Gratiet 2013) with ρ by maximum marginal likelihood of the discrepancy, and the fidelity is chosen by
-expected improvement per unit cost with the cheap source discounted by the fraction of high-fidelity
-variance it would remove. Random-forest surrogates (Hutter et al. 2011, SMAC) replace the GP when inputs
-are categorical or conditional; their between-tree spread stands in for the posterior variance and
-collapses far from the data. *Forrester, Sóbester & Keane, Engineering Design via Surrogate Modelling
-(2008); Garnett (2023), chapters 7 and 11.*
+$$
+\boldsymbol{\mu}(\mathbf{X}_{\ast}) = m_0 \mathbf{1} + \mathbf{K}_{\ast}^{\top}\boldsymbol{\alpha}, \qquad \boldsymbol{\Sigma}(\mathbf{X}_{\ast}) = k(\mathbf{X}_{\ast}, \mathbf{X}_{\ast}) - \mathbf{V}^{\top}\mathbf{V}.
+$$
 
-## Baselines, diagnostics and benchmarking (`baselines`, `diagnostics`, `benchmarks`)
+### Kernel Smoothness and Automatic Relevance Determination (ARD)
 
-Random search, grids and Latin hypercubes are the fixed-design baselines; Nelder-Mead and CMA-ES (Hansen
-2016) the local and evolutionary ones, built for hundreds of evaluations. A surrogate's uncertainty is
-checked by calibration (coverage of central predictive intervals, the standard deviation of standardised
-residuals), its fit by the drift of hyperparameters as data accumulate and by the sensitivity of the next
-point to them, and a run's progress by simple regret (which needs the truth) or the decay of the maximum
-acquisition (which does not). Comparisons are reported over seeds with medians and quartiles at matched
-budgets; the catalogued minima of Branin, Hartmann, Ackley, Levy, Rosenbrock and the six-hump camel are
-from the Virtual Library of Simulation Experiments (Surjanovic & Bingham). *Hansen, "The CMA evolution
-strategy: a tutorial" (2016); Gneiting, Balabdaoui & Raftery (2007) on calibration.*
+Using scaled Euclidean distance $r(\mathbf{x}, \mathbf{x}') = \sqrt{\sum_{j=1}^d (x_j - x_j')^2 / \ell_j^2}$, the Matérn family governs mean-square sample-path differentiability (`kernels.Matern`):
+
+$$
+k_{1/2}(r) = \sigma_f^2 \exp(-r), \qquad
+k_{3/2}(r) = \sigma_f^2 (1 + \sqrt{3} r)\exp(-\sqrt{3} r), \qquad
+k_{5/2}(r) = \sigma_f^2 \left(1 + \sqrt{5} r + \frac{5}{3}r^2\right)\exp(-\sqrt{5} r),
+$$
+
+converging as $\nu \to \infty$ to the infinitely differentiable squared-exponential (RBF) kernel $k_{\infty}(r) = \sigma_f^2 \exp(-r^2/2)$. Assigning one lengthscale $\ell_j$ per coordinate allows marginal-likelihood maximization to suppress irrelevant dimensions via $\ell_j \gg 1$.
+
+### Log Marginal Likelihood and Analytic Gradient
+
+Hyperparameters $\boldsymbol{\theta} = (\log \boldsymbol{\ell}, \log \sigma_f^2, \log \sigma_n^2)$ are estimated by maximizing the log marginal likelihood
+
+$$
+\log p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta}) = -\frac{1}{2}\mathbf{r}^{\top}\boldsymbol{\alpha} - \sum_{i=1}^n \log L_{ii} - \frac{n}{2}\log(2\pi),
+$$
+
+whose analytic derivative with respect to each log-parameter $\eta_j$ requires only $\mathbf{W} = \boldsymbol{\alpha}\boldsymbol{\alpha}^{\top} - \mathbf{K}_y^{-1}$:
+
+$$
+\frac{\partial \log p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta})}{\partial \eta_j} = \frac{1}{2}\operatorname{tr}\left(\mathbf{W}\frac{\partial \mathbf{K}_y}{\partial \eta_j}\right) = \frac{1}{2}\sum_{p,q=1}^n W_{pq}\frac{\partial (\mathbf{K}_y)_{pq}}{\partial \eta_j}.
+$$
+
+Because $\log p(\mathbf{y} \mid \mathbf{X}, \boldsymbol{\theta})$ can exhibit both a smooth signal mode and a short-lengthscale white-noise plateau, `GP.optimize_hyperparameters` runs multi-start projected-gradient L-BFGS (`optim.lbfgs`). Holding hyperparameters and $m_0$ fixed, exact Leave-One-Out predictive moments follow in $O(n^3)$ without refitting (`GP.loo`, Rasmussen & Williams 2006, Eq. 5.12):
+
+$$
+\mu_{-i} = y_i - \frac{\alpha_i}{[\mathbf{K}_y^{-1}]_{ii}}, \qquad \sigma_{-i}^2 = \frac{1}{[\mathbf{K}_y^{-1}]_{ii}}.
+$$
+
+## 2. Acquisition Policies and Batch Design (`acquisition`, `bayesopt`)
+
+Given predictive normal marginals $f(\mathbf{x}) \mid \mathcal{D}_n \sim \mathcal{N}(\mu(\mathbf{x}), \sigma^2(\mathbf{x}))$ and incumbent $f_{\min}$:
+
+- **Expected Improvement (Jones, Schonlau & Welch 1998)**:
+  $$
+  \operatorname{EI}(\mathbf{x}) = \mathbb{E}\left[\max(f_{\min} - \xi - f(\mathbf{x}), 0)\right] = (f_{\min} - \xi - \mu(\mathbf{x}))\Phi(z) + \sigma(\mathbf{x})\phi(z), \qquad z = \frac{f_{\min} - \xi - \mu(\mathbf{x})}{\sigma(\mathbf{x})},
+  $$
+  with exact spatial gradient $\nabla \operatorname{EI}(\mathbf{x}) = -\Phi(z)\nabla\mu(\mathbf{x}) + \phi(z)\nabla\sigma(\mathbf{x})$ because the implicit $\nabla z$ terms cancel via $(f_{\min} - \xi - \mu)\phi(z) - \sigma z \phi(z) = 0$.
+- **Lower Confidence Bound (Srinivas et al. 2010)**:
+  $$
+  \operatorname{LCB}_t(\mathbf{x}) = \mu(\mathbf{x}) - \kappa_t \sigma(\mathbf{x}), \qquad \kappa_t = \sqrt{\beta_t}, \qquad \beta_t = 2\ln\left(\frac{\lvert\mathcal{D}\rvert t^2 \pi^2}{6\delta}\right).
+  $$
+  In `engbayesopt.acquisition`, `ucb_beta` returns $\beta_t$ and `ucb_kappa` returns $\kappa_t = \sqrt{\beta_t}$.
+- **Max-Value Entropy Search (Wang & Jegelka 2017)**: Approximating $f^{\ast}$ via posterior minimum draws $\{y_s^{\ast}\}_{s=1}^S$ and $\gamma_s(\mathbf{x}) = (\mu(\mathbf{x}) - y_s^{\ast})/\sigma(\mathbf{x})$,
+  $$
+  \alpha_{\text{MES}}(\mathbf{x}) = \frac{1}{S}\sum_{s=1}^S \left[\frac{\gamma_s \phi(\gamma_s)}{2\Phi(\gamma_s)} - \ln \Phi(\gamma_s)\right],
+  $$
+  evaluated via a smooth four-term Mills'-ratio asymptotic expansion for $\gamma_s < -6$ to prevent floating-point underflow in $\Phi(\gamma_s)$.
+- **Local Penalization for Parallel Batches (González et al. 2016)**: Given Lipschitz constant $L = \max_{\mathbf{x}} \lVert \nabla \mu(\mathbf{x}) \rVert_2$ and strict lower bound $m_{\min} < \min_j \mu(\mathbf{x}_j)$, pending batch selections $\{\mathbf{x}_j\}_{j=1}^{k-1}$ multiply positive acquisition scores (using $\ln(1 + e^{\alpha})$ softplus for real-valued $-\operatorname{LCB}$ scores) by
+  $$
+  \varphi(\mathbf{x}; \mathbf{x}_j) = \Phi\left(\frac{L\lVert \mathbf{x} - \mathbf{x}_j \rVert_2 - (\mu(\mathbf{x}_j) - m_{\min})}{\sigma(\mathbf{x}_j)}\right).
+  $$
+
+## 3. Constraints, Multi-Objective, Multi-Fidelity, and Forests
+
+- **Unknown Inequality Constraints (`constraints`)**: Modeling each black-box constraint $c_j(\mathbf{x}) \le 0$ with an independent standardized GP $(\tilde{\mu}_{c_j}, \tilde{\sigma}_{c_j})$ and restoring physical units $(\mu_{c_j}, \sigma_{c_j}) = (m_{c_j} + s_{c_j}\tilde{\mu}_{c_j}, s_{c_j}\tilde{\sigma}_{c_j})$, Expected Feasible Improvement is
+  $$
+  \operatorname{EFI}(\mathbf{x}) = \operatorname{EI}(\mathbf{x}; f_{\min}^{\text{feas}})\prod_{j=1}^m \Phi\left(-\frac{\mu_{c_j}(\mathbf{x})}{\sigma_{c_j}(\mathbf{x})}\right),
+  $$
+  falling back to pure joint feasibility $\prod_j \Phi(-\mu_{c_j}/\sigma_{c_j})$ until the first feasible point is discovered.
+- **Multi-Objective Pareto Search (`multiobjective`)**: Progress of a non-dominated set $\mathcal{P} \subset \{\mathbf{y} : \mathbf{y} < \mathbf{r}\}$ is measured by dominated hypervolume $\operatorname{HV}(\mathcal{P}; \mathbf{r})$ (computed exactly in $O(\lvert\mathcal{P}\rvert \log \lvert\mathcal{P}\rvert)$ in 2-D and by Pareto-filtered Monte Carlo in $m \ge 3$ objectives) and optimized via Expected Hypervolume Improvement (`ehvi_mc`) or ParEGO augmented Chebyshev scalarization $s_{\mathbf{w}}(\tilde{\mathbf{y}}) = \max_j w_j \tilde{y}_j + \rho_{\text{aug}}\sum_j w_j \tilde{y}_j$.
+- **Conditional Two-Fidelity Co-Kriging (`multifidelity`)**: Under Kennedy & O'Hagan's (2000) autoregressive model $f_H(\mathbf{x}) = \rho f_L(\mathbf{x}) + \delta(\mathbf{x})$ with $\delta \perp f_L$, conditioning $f_H$ on arbitrary (possibly non-nested) low-fidelity observations $\mathbf{y}_L$ yields the exact Schur-complement prior for high-fidelity conditioning:
+  $$
+  f_H \mid \mathbf{y}_L \sim \mathcal{GP}\left(\rho \mu_{L \mid L}(\cdot) + m_\delta, \quad k_\delta(\cdot, \cdot) + \rho^2 k_{L \mid L}(\cdot, \cdot)\right),
+  $$
+  which collapses to Le Gratiet's (2013) decoupled variance formula $k_\delta$ at $\mathbf{X}_H$ only when $\mathbf{X}_H \subset \mathbf{X}_L$ is observed without noise so that $k_{L \mid L}(\mathbf{X}_H, \mathbf{X}_H) = \mathbf{0}$, while preserving exact high-fidelity variance collapse on general non-nested designs. Low-fidelity candidates are scored per unit cost by discounting $\operatorname{EI}_H(\mathbf{x})$ by the squared conditional correlation $\operatorname{Cov}(f_H(\mathbf{x}), y_L(\mathbf{x}) \mid \mathcal{D})^2 / [\operatorname{Var}(y_L(\mathbf{x}) \mid \mathcal{D})\operatorname{Var}(f_H(\mathbf{x}) \mid \mathcal{D})]$.
+- **Random-Forest Law of Total Variance (`forest`)**: Following SMAC (Hutter, Hoos & Leyton-Brown 2011), each regression tree $b \in \{1, \dots, B\}$ stores both leaf mean $\mu_b(\mathbf{x})$ and empirical within-leaf variance $\sigma_b^2(\mathbf{x})$, yielding total predictive variance
+  $$
+  \sigma_{\text{RF}}^2(\mathbf{x}) = \frac{1}{B}\sum_{b=1}^B \left(\mu_b(\mathbf{x})^2 + \sigma_b^2(\mathbf{x})\right) - \left(\frac{1}{B}\sum_{b=1}^B \mu_b(\mathbf{x})\right)^2.
+  $$

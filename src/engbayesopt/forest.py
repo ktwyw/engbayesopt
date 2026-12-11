@@ -1,6 +1,6 @@
-"""A random-forest surrogate (bootstrapped regression trees with the between-tree spread as uncertainty),
-in the spirit of SMAC, for inputs that include categorical or conditional dimensions where a GP kernel is
-awkward. Deliberately small: axis-aligned splits, mean leaves, no pruning.
+"""A random-forest surrogate (bootstrapped regression trees with SMAC's law-of-total-variance uncertainty,
+Hutter et al. 2011), for inputs that include categorical, discrete, or conditional dimensions where a smooth
+GP kernel is awkward. Axis-aligned splits, leaf mean + within-leaf variance, no pruning.
 
 >>> import numpy as np
 >>> from engbayesopt import forest
@@ -18,15 +18,15 @@ from . import acquisition as acq
 
 
 def _build(X, y, idx, min_leaf, max_depth, rng, depth, n_feat):
-    if len(idx) <= 2 * min_leaf or depth >= max_depth or np.ptp(y[idx]) == 0:
-        return {"leaf": float(y[idx].mean())}
-    feats = rng.choice(X.shape[1], n_feat, replace=False)
+    if len(idx) < 2 * min_leaf or depth >= max_depth or np.ptp(y[idx]) == 0:
+        return {"leaf": float(y[idx].mean()), "var": float(y[idx].var())}
+    feats = rng.choice(X.shape[1], min(n_feat, X.shape[1]), replace=False)
     best = None
     for j in feats:
         v = X[idx, j]
         order = np.argsort(v)
         vs, ys = v[order], y[idx][order]
-        for k in range(min_leaf, len(idx) - min_leaf):
+        for k in range(min_leaf, len(idx) - min_leaf + 1):
             if vs[k] == vs[k - 1]:
                 continue
             left, right = ys[:k], ys[k:]
@@ -34,9 +34,11 @@ def _build(X, y, idx, min_leaf, max_depth, rng, depth, n_feat):
             if best is None or sse < best[0]:
                 best = (sse, j, 0.5 * (vs[k] + vs[k - 1]))
     if best is None:
-        return {"leaf": float(y[idx].mean())}
+        return {"leaf": float(y[idx].mean()), "var": float(y[idx].var())}
     _, j, thr = best
     li, ri = idx[X[idx, j] <= thr], idx[X[idx, j] > thr]
+    if len(li) == 0 or len(ri) == 0:
+        return {"leaf": float(y[idx].mean()), "var": float(y[idx].var())}
     return {
         "feature": j,
         "threshold": thr,
@@ -45,21 +47,30 @@ def _build(X, y, idx, min_leaf, max_depth, rng, depth, n_feat):
     }
 
 
-def _predict(tree, x):
+def _predict_leaf(tree, x) -> tuple[float, float]:
     while "leaf" not in tree:
         tree = tree["left"] if x[tree["feature"]] <= tree["threshold"] else tree["right"]
-    return tree["leaf"]
+    return tree["leaf"], tree["var"]
 
 
 class RandomForest:
+    """Bootstrapped regression forest returning SMAC total predictive variance:
+    sigma^2(x) = (1/B) sum_b (mu_b(x)^2 + sigma_b(x)^2) - mu(x)^2."""
+
     def __init__(self, n_trees: int = 50, min_leaf: int = 3, max_depth: int = 12, max_features=None):
+        if n_trees < 1 or min_leaf < 1 or max_depth < 0:
+            raise ValueError("Require n_trees >= 1, min_leaf >= 1, and max_depth >= 0")
         self.n_trees, self.min_leaf, self.max_depth, self.max_features = n_trees, min_leaf, max_depth, max_features
 
     def fit(self, X, y, rng=None):
         rng = rng if rng is not None else np.random.default_rng(0)
-        X, y = np.asarray(X, float), np.asarray(y, float)
+        X = np.atleast_2d(np.asarray(X, float))
+        y = np.asarray(y, float)
+        if len(X) == 0 or len(X) != len(y):
+            raise ValueError("X and y must be non-empty with matching lengths")
         n, d = X.shape
-        n_feat = self.max_features or max(1, int(np.ceil(d / 3)) if d > 2 else d)
+        raw_feat = self.max_features if self.max_features is not None else (max(1, int(np.ceil(d / 3))) if d > 2 else d)
+        n_feat = max(1, min(int(raw_feat), d))
         self.trees = []
         for _ in range(self.n_trees):
             idx = rng.integers(0, n, n)
@@ -69,19 +80,33 @@ class RandomForest:
 
     def predict(self, X_new) -> dict:
         Xn = np.atleast_2d(np.asarray(X_new, float))
-        P = np.array([[_predict(t, x) for x in Xn] for t in self.trees])
-        return {"mean": P.mean(axis=0), "std": P.std(axis=0, ddof=1), "var": P.var(axis=0, ddof=1)}
+        M = np.empty((len(self.trees), len(Xn)))
+        V = np.empty((len(self.trees), len(Xn)))
+        for b, t in enumerate(self.trees):
+            for i, x in enumerate(Xn):
+                M[b, i], V[b, i] = _predict_leaf(t, x)
+        mean = M.mean(axis=0)
+        var = np.maximum(np.mean(M * M + V, axis=0) - mean * mean, 0.0)
+        return {"mean": mean, "std": np.sqrt(var), "var": var}
 
 
-def forest_bo(f, bounds, n_init: int = 10, n_iter: int = 30, rng=None, n_cand: int = 2000, **forest_kw) -> dict:
-    """BO with the forest surrogate and EI over random candidates (no gradients needed)."""
+def forest_bo(
+    f, bounds, n_init: int = 10, n_iter: int = 30, rng=None, n_cand: int = 2000, X0=None, y0=None, **forest_kw
+) -> dict:
+    """BO with the random-forest surrogate and EI over random candidates (supports warm-starting via X0, y0)."""
     from . import benchmarks as bm
     from .bayesopt import initial_design
 
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
-    U = initial_design(n_init, d, rng)
-    y = np.array([f(bm.from_unit(u, bounds)) for u in U])
+    if X0 is None:
+        U = initial_design(n_init, d, rng)
+        y = np.array([f(bm.from_unit(u, bounds)) for u in U], float)
+    else:
+        U = bm.to_unit(np.atleast_2d(np.asarray(X0, float)), bounds)
+        y = np.asarray(y0, float)
+        if len(U) == 0 or len(U) != len(y):
+            raise ValueError("X0 and y0 must be non-empty with matching lengths")
     for _ in range(n_iter):
         rf = RandomForest(**forest_kw).fit(U, y, rng)
         cand = rng.random((n_cand, d))

@@ -1,0 +1,95 @@
+# Jupyter Book 2 (mystmd) configuration
+version: 1
+project:
+  title: "Bayesian Optimization from Scratch in Python"
+  description: "Gaussian-process surrogates with analytic marginal-likelihood gradients, expected improvement and confidence-bound / entropy / batch acquisitions, noisy, constrained, multi-objective, multi-fidelity, and random-forest extensions, diagnostic calibration, and fair multi-seed optimizer benchmarking — learned by computing in 40 executed Jupyter notebooks backed by a pure-NumPy library."
+  authors:
+    - name: Yanwei Wang
+      email: wangyanwei@gmail.com
+      orcid: 0000-0002-8488-9833
+      url: https://research.nu.edu.kz/en/persons/yanwei-wang/
+      affiliations:
+        - School of Engineering, Nazarbayev University, Astana, Kazakhstan
+  license:
+    content: CC-BY-4.0
+    code: MIT
+  github: https://github.com/ktwyw/engbayesopt
+  keywords:
+    - Bayesian optimization
+    - Gaussian processes
+    - expected improvement
+    - surrogate modeling
+    - sequential experimental design
+    - multi-objective optimization
+    - multi-fidelity co-kriging
+    - learning by computing
+  exclude:
+    - README.md
+    - CHANGELOG.md
+    - CONTRIBUTING.md
+    - DATA_LICENSE.md
+    - _build/**
+  toc:
+    - file: docs/intro.md
+    - title: "Part I — Probabilistic Surrogates & Gaussian Processes"
+      children:
+        - file: notebooks/00_why_sequential_design.ipynb
+        - file: notebooks/01_gaussian_processes_from_scratch.ipynb
+        - file: notebooks/02_kernels_and_what_they_assume.ipynb
+        - file: notebooks/03_fitting_hyperparameters.ipynb
+    - title: "Part II — Acquisition Policies & The Sequential Loop"
+      children:
+        - file: notebooks/04_expected_improvement.ipynb
+        - file: notebooks/05_the_loop_in_one_dimension.ipynb
+        - file: notebooks/06_exploration_versus_exploitation.ipynb
+        - file: notebooks/07_noisy_observations.ipynb
+    - title: "Part III — Scaling Up: Dimension, Inner Solvers & Parallelism"
+      children:
+        - file: notebooks/08_higher_dimensions_and_ard.ipynb
+        - file: notebooks/09_optimising_the_acquisition.ipynb
+        - file: notebooks/10_batch_and_parallel_evaluations.ipynb
+    - title: "Part IV — Engineering Extensions: Constraints, Pareto, Multi-Fidelity & Trees"
+      children:
+        - file: notebooks/11_unknown_constraints.ipynb
+        - file: notebooks/12_multi_objective_optimisation.ipynb
+        - file: notebooks/13_multi_fidelity_optimisation.ipynb
+        - file: notebooks/14_discrete_and_categorical_inputs.ipynb
+    - title: "Part V — Failure Modes, DoE Comparison, Diagnostics & Capstone"
+      children:
+        - file: notebooks/15_when_bayesian_optimisation_fails.ipynb
+        - file: notebooks/16_bayesian_optimisation_versus_designed_experiments.ipynb
+        - file: notebooks/17_diagnostics_and_reporting.ipynb
+        - file: notebooks/18_comparing_optimisers_fairly.ipynb
+        - file: notebooks/19_project_optimising_the_reactor_with_40_runs.ipynb
+    - title: "Worked Solutions"
+      children:
+        - file: solutions/00_solutions.ipynb
+        - file: solutions/01_solutions.ipynb
+        - file: solutions/02_solutions.ipynb
+        - file: solutions/03_solutions.ipynb
+        - file: solutions/04_solutions.ipynb
+        - file: solutions/05_solutions.ipynb
+        - file: solutions/06_solutions.ipynb
+        - file: solutions/07_solutions.ipynb
+        - file: solutions/08_solutions.ipynb
+        - file: solutions/09_solutions.ipynb
+        - file: solutions/10_solutions.ipynb
+        - file: solutions/11_solutions.ipynb
+        - file: solutions/12_solutions.ipynb
+        - file: solutions/13_solutions.ipynb
+        - file: solutions/14_solutions.ipynb
+        - file: solutions/15_solutions.ipynb
+        - file: solutions/16_solutions.ipynb
+        - file: solutions/17_solutions.ipynb
+        - file: solutions/18_solutions.ipynb
+        - file: solutions/19_solutions.ipynb
+    - title: "Reference & Verification"
+      children:
+        - file: docs/notation.md
+        - file: docs/THEORY.md
+        - file: docs/VALIDATION.md
+        - file: docs/references.md
+site:
+  template: book-theme
+  options:
+    logo_text: "Bayesian Optimization in Python"

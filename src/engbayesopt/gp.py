@@ -28,6 +28,12 @@ class GP:
     def __init__(
         self, kernel=None, noise: float = 1e-6, mean="constant", fit_noise: bool = True, noise_floor: float = 1e-10
     ):
+        if noise < 0 or not math.isfinite(noise):
+            raise ValueError("noise variance must be finite and non-negative")
+        if noise_floor <= 0 or not math.isfinite(noise_floor):
+            raise ValueError("noise_floor must be finite and strictly positive")
+        if not (mean in ("zero", "constant") or isinstance(mean, (int, float))):
+            raise ValueError("mean must be 'zero', 'constant', or a numeric scalar")
         self.kernel = kernel if kernel is not None else kn.Matern(1.0, 1.0, 2.5)
         self.log_noise = math.log(max(noise, noise_floor))
         self.mean_mode = mean
@@ -58,8 +64,18 @@ class GP:
 
     def fit(self, X, y, optimize: bool = True, n_starts: int = 5, rng=None, bounds=None):
         """Store the data and (optionally) maximise the log marginal likelihood over the hyperparameters."""
-        self.X = np.atleast_2d(np.asarray(X, float))
-        self.y = np.asarray(y, float)
+        X_arr = np.asarray(X, float)
+        if X_arr.ndim == 1:
+            X_arr = X_arr[:, None]
+        if X_arr.ndim != 2 or len(X_arr) < 1:
+            raise ValueError("X must be a non-empty 1-D or 2-D array of observations")
+        y_arr = np.asarray(y, float)
+        if y_arr.ndim != 1 or len(y_arr) != len(X_arr):
+            raise ValueError("y must be a 1-D array with the same number of rows as X")
+        if not (np.all(np.isfinite(X_arr)) and np.all(np.isfinite(y_arr))):
+            raise ValueError("X and y must contain finite values")
+        self.X = X_arr
+        self.y = y_arr
         if optimize:
             self.optimize_hyperparameters(n_starts=n_starts, rng=rng, bounds=bounds)
         K, self.L, self.alpha, self.r = self._factor(self.X, self.y)
@@ -166,7 +182,8 @@ class GP:
         return mean + (L @ rng.standard_normal((len(Xn), n))).T
 
     def loo(self) -> dict:
-        """Leave-one-out predictive means and variances without refitting (Rasmussen & Williams 5.4.2)."""
+        """Fast analytic leave-one-out predictive means and variances holding hyperparameters and plug-in
+        mean m0 fixed (Rasmussen & Williams 2006, Section 5.4.2, Eq. 5.12)."""
         n = len(self.y)
         Kinv = np.linalg.solve(self.L.T, np.linalg.solve(self.L, np.eye(n)))
         diag = np.diag(Kinv)

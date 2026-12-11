@@ -1,29 +1,36 @@
 cff-version: 1.2.0
-message: "If you use engbayesopt in your work, please cite it as below."
-title: "engbayesopt: regression analysis from scratch, in Python"
+message: "If you use this book or software in teaching or research, please cite it using the metadata below."
+title: "Bayesian Optimization from Scratch in Python — Learning by Computing"
 type: software
 authors:
   - family-names: Wang
     given-names: Yanwei
     email: wangyanwei@gmail.com
+    affiliation: "School of Engineering, Nazarbayev University, Astana, Kazakhstan"
     orcid: "https://orcid.org/0000-0002-8488-9833"
-    website: "https://github.com/ktwyw"
-version: 0.1.0
-date-released: "2026-10-04"
-license: MIT
+    website: "https://research.nu.edu.kz/en/persons/yanwei-wang/"
+version: 1.0.0
+date-released: "2026-12-11"
+license:
+  - MIT
+  - CC-BY-4.0
+url: "https://ktwyw.github.io/engbayesopt/"
 repository-code: "https://github.com/ktwyw/engbayesopt"
 keywords:
   - Bayesian optimization
   - Gaussian processes
   - expected improvement
-  - surrogate models
+  - surrogate modeling
+  - constrained optimization
   - multi-objective optimization
-  - multi-fidelity
-  - sequential design
-  - engineering education
+  - multi-fidelity co-kriging
+  - sequential experimental design
+  - learning by computing
 abstract: >-
-  A from-scratch, validated NumPy implementation of Bayesian optimisation: Gaussian-process regression with
-  analytic marginal-likelihood gradients and a self-contained L-BFGS, expected improvement and other
-  acquisition functions, the optimisation loop with batches, noise, unknown constraints, multiple objectives,
-  two fidelities and discrete inputs, baselines and diagnostics, with black-box course problems and a
-  20-notebook course with worked solutions.
+  An open computational textbook and pure-NumPy software package teaching Bayesian optimization from
+  first principles: covariance kernels with analytic gradients, Cholesky Gaussian-process regression
+  and multi-start bounded L-BFGS marginal-likelihood fitting, expected improvement and confidence-bound
+  / entropy / batch acquisition policies, noisy observations, unknown inequality constraints, Pareto
+  hypervolume and ParEGO / EHVI multi-objective search, Kennedy-O'Hagan conditional two-fidelity
+  co-kriging, SMAC law-of-total-variance random-forest surrogates, diagnostic calibration, and fair
+  multi-seed optimizer benchmarking across 20 executed chapters and 20 worked-solution notebooks.

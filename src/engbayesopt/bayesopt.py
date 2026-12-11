@@ -22,8 +22,12 @@ from . import optim
 
 def initial_design(n: int, d: int, rng, kind: str = "lhs") -> np.ndarray:
     """Points in the unit cube: a Latin hypercube (default) or uniform random."""
+    if n < 1 or d < 1:
+        raise ValueError("initial_design requires n >= 1 and d >= 1")
     if kind == "random":
         return rng.random((n, d))
+    if kind != "lhs":
+        raise ValueError(f"Unknown initial_design kind {kind!r}; expected 'lhs' or 'random'")
     X = np.empty((n, d))
     for j in range(d):
         X[:, j] = (rng.permutation(n) + rng.random(n)) / n
@@ -32,6 +36,7 @@ def initial_design(n: int, d: int, rng, kind: str = "lhs") -> np.ndarray:
 
 def fit_model(U, y, kernel=None, noise: float = 1e-4, fit_noise: bool = True, rng=None, n_starts: int = 4) -> tuple:
     """Fit a GP on the unit-cube inputs with standardised targets; returns (model, mean, sd of y)."""
+    U = np.atleast_2d(np.asarray(U, float))
     ys, mu, sd = gpm.standardize_y(y)
     k = kernel.copy() if kernel is not None else kn.Matern(np.full(U.shape[1], 0.3), 1.0, 2.5)
     m = gpm.GP(k, noise=noise, mean="constant", fit_noise=fit_noise)
@@ -49,7 +54,14 @@ def _acq_values(model, U, kind, best_s, beta, xi, rng):
         return -acq.lower_confidence_bound(p["mean"], p["std"], beta)
     if kind == "mes":
         return acq.max_value_entropy_lite(model, U, rng)
-    raise ValueError(kind)
+    raise ValueError(f"Unknown acquisition kind {kind!r}")
+
+
+def _positive_for_penalization(vals, kind: str):
+    """Ensure strictly non-negative utility before multiplicative local penalisation (Gonzalez et al. 2016, §3.2)."""
+    if kind == "lcb":
+        return np.logaddexp(0.0, vals)
+    return np.maximum(vals, 0.0)
 
 
 def maximize_acquisition(
@@ -66,17 +78,28 @@ def maximize_acquisition(
     lipschitz=None,
 ) -> dict:
     """Random candidates, then L-BFGS (with finite-difference gradients through the GP) from the best few."""
+    if d < 1 or n_random < 1 or n_starts < 1:
+        raise ValueError("Require d >= 1, n_random >= 1, and n_starts >= 1")
     U = rng.random((n_random, d))
     vals = _acq_values(model, U, kind, best_s, beta, xi, rng)
-    if pending is not None and len(pending):
-        L = lipschitz if lipschitz is not None else acq.estimate_lipschitz(model, [(0, 1)] * d, rng)
-        vals = vals * np.array([acq.local_penalizer(pending, u, L, model) for u in U])
-    order = np.argsort(-vals)[:n_starts]
+    has_pending = pending is not None and len(pending) > 0
+    if has_pending:
+        L = lipschitz if lipschitz is not None else acq.estimate_lipschitz(model, [(0.0, 1.0)] * d, rng)
+        pt = model.predict(model.X)
+        pp = model.predict(np.atleast_2d(pending))
+        m_min = min(
+            float(np.min(model.y)),
+            float(np.min(pt["mean"] - 2.0 * np.maximum(pt["std"], 0.05))),
+            float(np.min(pp["mean"] - 2.0 * np.maximum(pp["std"], 0.05))),
+        )
+        pen = np.array([acq.local_penalizer(pending, u, L, model, m_min=m_min) for u in U])
+        vals = _positive_for_penalization(vals, kind) * pen
+    order = np.argsort(-vals)[: min(n_starts, len(U))]
 
     def negacq(u):
         v = _acq_values(model, u[None, :], kind, best_s, beta, xi, rng)[0]
-        if pending is not None and len(pending):
-            v *= acq.local_penalizer(pending, u, L, model)
+        if has_pending:
+            v = float(_positive_for_penalization(v, kind)) * acq.local_penalizer(pending, u, L, model, m_min=m_min)
         return -float(v)
 
     best = None
@@ -85,7 +108,10 @@ def maximize_acquisition(
             r = {"x": U[i], "fun": -vals[i]}
         else:
             r = optim.lbfgs(
-                lambda u: (negacq(u), optim.finite_difference_grad(negacq, u, 1e-5)), U[i], [(0, 1)] * d, max_iter=50
+                lambda u: (negacq(u), optim.finite_difference_grad(negacq, u, 1e-5)),
+                U[i],
+                [(0.0, 1.0)] * d,
+                max_iter=50,
             )
         if best is None or r["fun"] < best["fun"]:
             best = r
@@ -112,16 +138,26 @@ def optimize(
     stop_tol: float | None = None,
     refit_every: int = 1,
 ) -> dict:
-    """Minimise f over `bounds`. Returns the history (X, y in original units), the best point, the regret
-    per iteration if f has a known minimum (pass it via callback), and the final model."""
+    """Minimise f over `bounds`. Returns the history (X, y in original units), the best point, and the final model."""
+    if len(bounds) == 0 or any(lo >= hi for lo, hi in bounds):
+        raise ValueError("bounds must be a non-empty sequence of (lo, hi) with lo < hi")
+    if n_iter < 0 or batch < 1 or refit_every < 1:
+        raise ValueError("Require n_iter >= 0, batch >= 1, and refit_every >= 1")
     rng = rng if rng is not None else np.random.default_rng(0)
     d = len(bounds)
     if X0 is None:
+        if n_init < 1:
+            raise ValueError("n_init must be >= 1 when X0 is not supplied")
         U = initial_design(n_init, d, rng)
-        y = np.array([f(bm.from_unit(u, bounds)) for u in U])
+        y = np.array([f(bm.from_unit(u, bounds)) for u in U], float)
+        n_initial = int(n_init)
     else:
-        U = bm.to_unit(np.atleast_2d(X0), bounds)
+        X0_arr = np.atleast_2d(np.asarray(X0, float))
         y = np.asarray(y0, float)
+        if len(X0_arr) == 0 or len(X0_arr) != len(y):
+            raise ValueError("X0 and y0 must be non-empty and have matching length")
+        U = bm.to_unit(X0_arr, bounds)
+        n_initial = len(U)
     history = {"acq_value": [], "best_y": [], "x_new": []}
     model = None
     it = 0
@@ -129,25 +165,31 @@ def optimize(
         if model is None or it % refit_every == 0:
             model, mu, sd = fit_model(U, y, kernel, noise, fit_noise, rng)
         else:
-            model.fit(U, (y - mu) / sd, optimize=False)
+            ys, mu, sd = gpm.standardize_y(y)
+            model.fit(U, ys, optimize=False)
         best_s = acq.noisy_ei_incumbent(model) if noisy else float(np.min((y - mu) / sd))
         pending = []
+        stopped = False
         for _b in range(batch):
             res = maximize_acquisition(
                 model, d, rng, kind, best_s, beta, xi, pending=np.array(pending) if pending else None
             )
-            pending.append(res["x"])
             if stop_tol is not None and kind == "ei" and res["value"] * sd < stop_tol:
-                it = n_iter
+                stopped = True
                 break
+            pending.append(res["x"])
             history["acq_value"].append(res["value"] * sd)
-        new_y = np.array([f(bm.from_unit(u, bounds)) for u in pending])
+        if not pending:
+            break
+        new_y = np.array([f(bm.from_unit(u, bounds)) for u in pending], float)
         U = np.vstack([U, pending])
         y = np.r_[y, new_y]
         history["x_new"].extend([bm.from_unit(u, bounds) for u in pending])
         history["best_y"].append(float(np.min(y)))
         if callback is not None:
             callback(it, bm.from_unit(U, bounds), y, model)
+        if stopped:
+            break
         it += 1
     model, mu, sd = fit_model(U, y, kernel, noise, fit_noise, rng)
     i = int(np.argmin(y))
@@ -161,7 +203,7 @@ def optimize(
         "y_mean": mu,
         "y_sd": sd,
         "history": history,
-        "n_init": n_init,
+        "n_init": n_initial,
         "bounds": bounds,
     }
 
@@ -181,4 +223,4 @@ def recommend(result: dict) -> dict:
 
 def simple_regret(y, fmin: float) -> np.ndarray:
     """Best-so-far minus the true minimum, per evaluation."""
-    return np.minimum.accumulate(np.asarray(y, float)) - fmin
+    return np.maximum(np.minimum.accumulate(np.asarray(y, float)) - fmin, 0.0)

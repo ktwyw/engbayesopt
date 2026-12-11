@@ -22,7 +22,7 @@ def best_so_far_matrix(runs) -> np.ndarray:
 
 def regret_summary(runs, fmin: float) -> dict:
     """Median and interquartile range of the simple regret over runs, per evaluation."""
-    B = best_so_far_matrix(runs) - fmin
+    B = np.maximum(best_so_far_matrix(runs) - fmin, 0.0)
     return {
         "median": np.median(B, axis=0),
         "q25": np.quantile(B, 0.25, axis=0),
@@ -32,12 +32,12 @@ def regret_summary(runs, fmin: float) -> dict:
 
 
 def cumulative_regret(y, fmin: float) -> np.ndarray:
-    return np.cumsum(np.asarray(y, float) - fmin)
+    return np.cumsum(np.maximum(np.asarray(y, float) - fmin, 0.0))
 
 
 def calibration(mean, std, y_true, levels=(0.5, 0.8, 0.9, 0.95)) -> dict:
     """Fraction of true values inside central predictive intervals of each nominal level, and the
-    standardised residuals' SD (1 if the model's uncertainty is right)."""
+    standardised residuals' SD (1 if the model's uncertainty is well calibrated)."""
     mean, std, y = np.asarray(mean, float), np.asarray(std, float), np.asarray(y_true, float)
     z = (y - mean) / np.maximum(std, 1e-12)
     cov = {lv: float(np.mean(np.abs(z) <= norm_ppf(0.5 + lv / 2))) for lv in levels}
@@ -45,14 +45,16 @@ def calibration(mean, std, y_true, levels=(0.5, 0.8, 0.9, 0.95)) -> dict:
 
 
 def hyperparameter_sensitivity(model, U, acq_fn, log_scales=(-1.0, -0.5, 0.0, 0.5, 1.0)) -> dict:
-    """Recompute an acquisition over U with the kernel lengthscales multiplied by exp(s); report how much the
-    argmax moves - a measure of how fragile the next evaluation is to the hyperparameter estimate."""
+    """Recompute an acquisition over U with every kernel lengthscale parameter multiplied by exp(s); report
+    how much the argmax moves — a measure of how sensitive the next evaluation is to the lengthscale fit."""
     base = model.kernel.params.copy()
+    ls_idx = [i for i, nm in enumerate(model.kernel.names) if "lengthscale" in nm]
     out = []
     for s in log_scales:
         m = model.__class__(model.kernel.copy(), noise=model.noise, mean=model.mean_mode, fit_noise=False)
         p = base.copy()
-        p[: model.kernel.d] += s if hasattr(model.kernel, "d") else 0.0
+        if ls_idx:
+            p[ls_idx] += s
         m.kernel.params = p
         m.fit(model.X, model.y, optimize=False)
         a = acq_fn(m, U)
@@ -61,7 +63,7 @@ def hyperparameter_sensitivity(model, U, acq_fn, log_scales=(-1.0, -0.5, 0.0, 0.
         "scale": [o[0] for o in out],
         "argmax": [o[1] for o in out],
         "max_value": [o[2] for o in out],
-        "n_distinct_argmax": len(set(o[1] for o in out)),
+        "n_distinct_argmax": len({o[1] for o in out}),
     }
 
 

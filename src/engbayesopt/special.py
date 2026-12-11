@@ -270,21 +270,45 @@ def chi2_sf(x, k):
 
 def chi2_ppf(p: float, k: float) -> float:
     """Chi-square quantile by bisection-safeguarded Newton from the Wilson-Hilferty start."""
+    if k <= 0:
+        raise ValueError("k must be positive")
+    if not 0.0 <= p <= 1.0:
+        raise ValueError("p must lie in [0, 1]")
+    if p == 0.0:
+        return 0.0
+    if p == 1.0:
+        return math.inf
     z = norm_ppf(p)
-    x = max(k * (1 - 2 / (9 * k) + z * math.sqrt(2 / (9 * k))) ** 3, 1e-8)
-    lo, hi = 0.0, max(10 * k + 100.0, 2 * x)
+    wh = 1.0 - 2.0 / (9.0 * k) + z * math.sqrt(2.0 / (9.0 * k))
+    x = max(k * (wh**3 if wh > 0 else 1e-3), 1e-12)
+    q = 1.0 - p
+    use_sf = p > 0.5
+
+    def residual(val: float) -> float:
+        return (q - float(chi2_sf(val, k))) if use_sf else (float(chi2_cdf(val, k)) - p)
+
+    lo, hi = 0.0, max(10.0 * k + 100.0, 2.0 * x)
+    while residual(hi) < 0.0 and hi < 1e300:
+        lo = hi
+        hi *= 2.0
+    x = min(max(x, 0.5 * (lo + min(hi, 2.0 * x))), hi)
     for _ in range(200):
-        f = chi2_cdf(x, k) - p
-        if abs(f) < 1e-14:
+        f = residual(x)
+        if f == 0.0:
             break
-        if f > 0:
+        if f > 0.0:
             hi = x
         else:
             lo = x
-        dens = math.exp((k / 2 - 1) * math.log(x) - x / 2 - (k / 2) * math.log(2) - math.lgamma(k / 2)) if x > 0 else 0
-        step = x - f / dens if dens > 0 else 0.5 * (lo + hi)
-        x = step if lo < step < hi else 0.5 * (lo + hi)
-    return x
+        log_d = (k / 2.0 - 1.0) * math.log(x) - x / 2.0 - (k / 2.0) * math.log(2.0) - math.lgamma(k / 2.0)
+        dens = math.exp(log_d) if (x > 0.0 and log_d > -740.0) else 0.0
+        step = x - f / dens if dens > 0.0 else 0.5 * (lo + hi)
+        x_next = step if lo < step < hi else 0.5 * (lo + hi)
+        if abs(x_next - x) <= 1e-13 * max(1.0, abs(x_next)) or (hi - lo) <= 1e-13 * max(1.0, abs(x_next)):
+            x = x_next
+            break
+        x = x_next
+    return float(x)
 
 
 def t_cdf(x, nu):
@@ -299,26 +323,48 @@ def t_cdf(x, nu):
 
 
 def t_ppf(p: float, nu: float) -> float:
-    """Student t quantile, by Newton iteration on t_cdf from the normal quantile (bisection-safeguarded)."""
-    if nu > 1e7:
-        return norm_ppf(p)
+    """Student t quantile, by survival-function safeguarded Newton with dynamic tail bracketing."""
+    if nu <= 0:
+        raise ValueError("nu must be positive")
+    if not 0.0 <= p <= 1.0:
+        raise ValueError("p must lie in [0, 1]")
+    if p == 0.0:
+        return -math.inf
+    if p == 1.0:
+        return math.inf
     if p == 0.5:
         return 0.0
-    x = norm_ppf(p)
-    lo, hi = -1e10, 1e10
-    c = math.exp(math.lgamma((nu + 1) / 2) - math.lgamma(nu / 2)) / math.sqrt(nu * math.pi)
+    if nu > 1e7:
+        return float(norm_ppf(p))
+    if p < 0.5:
+        return -t_ppf(1.0 - p, nu)
+    q = 1.0 - p
+    log_c = math.lgamma((nu + 1.0) / 2.0) - math.lgamma(nu / 2.0) - 0.5 * math.log(nu * math.pi)
+    # Asymptotic heavy-tail start: P(T > x) ~ exp(log_c) * nu^((nu+1)/2) / (nu * x^nu)
+    tail_x = math.exp((log_c + 0.5 * (nu - 1.0) * math.log(nu) - math.log(max(q, 1e-300))) / nu)
+    x = max(float(norm_ppf(p)), tail_x)
+    lo, hi = 0.0, max(10.0, 2.0 * x)
+    while float(t_sf(hi, nu)) > q and hi < 1e150:
+        lo = hi
+        hi *= 2.0
+    x = min(max(x, 0.5 * (lo + hi) if lo > 0 else x), hi)
     for _ in range(200):
-        f = t_cdf(x, nu) - p
-        if abs(f) < 1e-15:
+        f = q - float(t_sf(x, nu))
+        if f == 0.0:
             break
-        if f > 0:
+        if f > 0.0:
             hi = x
         else:
             lo = x
-        dens = c * (1 + x * x / nu) ** (-(nu + 1) / 2)
-        step = x - f / dens
-        x = step if lo < step < hi else 0.5 * (lo + hi)
-    return x
+        log_d = log_c - 0.5 * (nu + 1.0) * math.log1p((x * x) / nu)
+        dens = math.exp(log_d) if log_d > -740.0 else 0.0
+        step = x - f / dens if dens > 0.0 else 0.5 * (lo + hi)
+        x_next = step if lo < step < hi else 0.5 * (lo + hi)
+        if abs(x_next - x) <= 1e-13 * max(1.0, abs(x_next)) or (hi - lo) <= 1e-13 * max(1.0, abs(x_next)):
+            x = x_next
+            break
+        x = x_next
+    return float(x)
 
 
 def poisson_cdf(k, lam):
@@ -364,26 +410,47 @@ def f_sf(x, d1, d2):
 
 
 def f_ppf(p: float, d1: float, d2: float) -> float:
-    """F quantile by bisection on f_cdf."""
+    """F quantile by dynamic bracketing and bisection (using f_sf in the upper tail)."""
+    if d1 <= 0 or d2 <= 0:
+        raise ValueError("d1 and d2 must be positive")
+    if not 0.0 <= p <= 1.0:
+        raise ValueError("p must lie in [0, 1]")
+    if p == 0.0:
+        return 0.0
+    if p == 1.0:
+        return math.inf
+    q = 1.0 - p
+    use_sf = p > 0.5
+
+    def below(val: float) -> bool:
+        return (float(f_sf(val, d1, d2)) > q) if use_sf else (float(f_cdf(val, d1, d2)) < p)
+
     lo, hi = 0.0, 10.0
-    while f_cdf(hi, d1, d2) < p:
+    while below(hi):
+        lo = hi
         hi *= 2.0
-        if hi > 1e12:
+        if hi > 1e300:
             return math.inf
-    for _ in range(200):
+    for _ in range(250):
         mid = 0.5 * (lo + hi)
-        if f_cdf(mid, d1, d2) < p:
+        if below(mid):
             lo = mid
         else:
             hi = mid
-        if hi - lo < 1e-12 * max(1.0, hi):
+        if hi - lo <= 1e-13 * max(1.0, hi):
             break
     return 0.5 * (lo + hi)
 
 
 def t_sf(x, nu):
-    """Student t upper tail P(T > x)."""
-    return 1.0 - t_cdf(x, nu)
+    """Student t upper tail P(T > x), evaluated directly via incomplete beta without 1 - cdf cancellation."""
+
+    def one(x_, n_):
+        ib = _betainc_scalar(n_ / 2.0, 0.5, n_ / (n_ + x_ * x_))
+        return 0.5 * ib if x_ >= 0 else 1.0 - 0.5 * ib
+
+    out = np.vectorize(one)(np.asarray(x, float), np.asarray(nu, float))
+    return out if out.ndim else float(out)
 
 
 def nct_cdf(x: float, nu: float, delta: float, n_grid: int = 400) -> float:
@@ -404,35 +471,56 @@ def nct_cdf(x: float, nu: float, delta: float, n_grid: int = 400) -> float:
 def studentized_range_cdf(q: float, k: int, nu: float, n_grid: int = 200) -> float:
     """Distribution function of the studentized range of k normal means with nu df for the variance:
     P(Q <= q) = E_S[ k int phi(z) (Phi(z) - Phi(z - q S))^(k-1) dz ], S = sqrt(chi2_nu / nu)."""
+    if k < 2:
+        raise ValueError("k must be at least 2")
+    if nu <= 0:
+        raise ValueError("nu must be positive")
     if q <= 0:
         return 0.0
     zn, zw = np.polynomial.legendre.leggauss(n_grid)
-    z = 6.0 * zn
-    wz = 6.0 * zw
+    z = 8.0 * zn
+    wz = 8.0 * zw
 
     def inner(s):
         return k * np.sum(wz * norm_pdf(z) * (norm_cdf(z) - norm_cdf(z - q * s)) ** (k - 1))
 
     if math.isinf(nu):
-        return float(inner(1.0))
+        return float(min(1.0, max(0.0, inner(1.0))))
     sn, sw = np.polynomial.legendre.leggauss(n_grid)
-    smax = 1.0 + 8.0 / math.sqrt(nu)
+    smax = 1.0 + 10.0 / math.sqrt(nu)
     s = 0.5 * smax * (sn + 1)
     ws = 0.5 * smax * sw
     log_f = math.log(2) + 0.5 * nu * math.log(nu / 2) + (nu - 1) * np.log(s) - nu * s**2 / 2 - math.lgamma(nu / 2)
     f = np.exp(log_f)
-    return float(np.sum(ws * f * np.array([inner(si) for si in s])))
+    return float(min(1.0, max(0.0, np.sum(ws * f * np.array([inner(si) for si in s])))))
 
 
 def studentized_range_ppf(p: float, k: int, nu: float) -> float:
-    """Quantile of the studentized range by bisection."""
+    """Quantile of the studentized range by dynamic bracketing and bisection."""
+    if k < 2:
+        raise ValueError("k must be at least 2")
+    if nu <= 0:
+        raise ValueError("nu must be positive")
+    if not 0.0 <= p <= 1.0:
+        raise ValueError("p must lie in [0, 1]")
+    if p == 0.0:
+        return 0.0
+    if p == 1.0:
+        return math.inf
     lo, hi = 0.0, 20.0
-    for _ in range(80):
+    while studentized_range_cdf(hi, k, nu) < p:
+        lo = hi
+        hi *= 2.0
+        if hi > 1e12:
+            return math.inf
+    for _ in range(100):
         mid = 0.5 * (lo + hi)
         if studentized_range_cdf(mid, k, nu) < p:
             lo = mid
         else:
             hi = mid
+        if hi - lo <= 1e-10 * max(1.0, hi):
+            break
     return 0.5 * (lo + hi)
 
 

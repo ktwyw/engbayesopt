@@ -18,11 +18,20 @@ import math
 import numpy as np
 
 
+def _as_2d(X) -> np.ndarray:
+    arr = np.asarray(X, float)
+    if arr.ndim == 1:
+        return arr[:, None]
+    if arr.ndim != 2:
+        raise ValueError(f"Expected 1-D or 2-D input array, got shape {arr.shape}")
+    return arr
+
+
 def sqdist(X1, X2, lengthscale) -> np.ndarray:
     """Squared scaled distances ||(x - x')/l||^2 (l scalar or per dimension)."""
-    A = np.asarray(X1, float) / lengthscale
-    B = np.asarray(X2, float) / lengthscale
-    d = (A * A).sum(1)[:, None] + (B * B).sum(1)[None, :] - 2 * A @ B.T
+    A = _as_2d(X1) / lengthscale
+    B = _as_2d(X2) / lengthscale
+    d = (A * A).sum(1)[:, None] + (B * B).sum(1)[None, :] - 2.0 * (A @ B.T)
     return np.maximum(d, 0.0)
 
 
@@ -51,14 +60,15 @@ class Kernel:
 
     def diag(self, X):
         """k(x, x) for each row of X, without forming the full matrix (stationary kernels: the variance)."""
-        X = np.atleast_2d(np.asarray(X, float))
+        X = _as_2d(X)
         return (
             np.full(len(X), float(np.exp(self.params[-1])) if self.names and self.names[-1] == "variance" else 1.0)
-            if not isinstance(self, (Sum, Product, Linear, RationalQuadratic, Periodic))
+            if isinstance(self, (RBF, Matern))
             else self._diag(X)
         )
 
     def _diag(self, X):
+        X = _as_2d(X)
         return np.array([self.k(x[None, :], x[None, :])[0, 0] for x in X])
 
 
@@ -67,6 +77,8 @@ class RBF(Kernel):
 
     def __init__(self, lengthscale=1.0, variance=1.0):
         ls = np.atleast_1d(np.asarray(lengthscale, float))
+        if np.any(ls <= 0) or variance <= 0:
+            raise ValueError("lengthscale and variance must be strictly positive")
         self.params = np.r_[np.log(ls), math.log(variance)]
         self.d = len(ls)
         self.names = [f"lengthscale_{i}" for i in range(self.d)] if self.d > 1 else ["lengthscale"]
@@ -84,7 +96,7 @@ class RBF(Kernel):
         return self.variance * np.exp(-0.5 * sqdist(X1, X2, self.lengthscale))
 
     def grads(self, X):
-        X = np.asarray(X, float)
+        X = _as_2d(X)
         K = self.k(X, X)
         out = []
         for i in range(self.d):
@@ -93,19 +105,23 @@ class RBF(Kernel):
                 if self.d == 1
                 else ((X[:, i : i + 1] - X[:, i : i + 1].T) / self.lengthscale[i]) ** 2
             )
-            out.append(K * di)  # d/dlog l_i: K * r_i^2 (isotropic: K r^2)
-        out.append(K)  # d/dlog s^2
+            out.append(K * di)
+        out.append(K)
         return out
 
 
 class Matern(Kernel):
-    """Matérn kernel with nu = 0.5, 1.5 or 2.5 (ARD when lengthscale is a vector)."""
+    """Matérn kernel with nu in {0.5, 1.5, 2.5} (ARD when lengthscale is a vector)."""
 
     def __init__(self, lengthscale=1.0, variance=1.0, nu=2.5):
+        if nu not in (0.5, 1.5, 2.5):
+            raise ValueError(f"Matern nu must be one of (0.5, 1.5, 2.5), got {nu!r}")
         ls = np.atleast_1d(np.asarray(lengthscale, float))
+        if np.any(ls <= 0) or variance <= 0:
+            raise ValueError("lengthscale and variance must be strictly positive")
         self.params = np.r_[np.log(ls), math.log(variance)]
         self.d = len(ls)
-        self.nu = nu
+        self.nu = float(nu)
         self.names = ([f"lengthscale_{i}" for i in range(self.d)] if self.d > 1 else ["lengthscale"]) + ["variance"]
 
     @property
@@ -120,36 +136,33 @@ class Matern(Kernel):
         if self.nu == 0.5:
             return np.exp(-r)
         if self.nu == 1.5:
-            a = math.sqrt(3) * r
-            return (1 + a) * np.exp(-a)
-        a = math.sqrt(5) * r
-        return (1 + a + a * a / 3) * np.exp(-a)
+            a = math.sqrt(3.0) * r
+            return (1.0 + a) * np.exp(-a)
+        a = math.sqrt(5.0) * r
+        return (1.0 + a + a * a / 3.0) * np.exp(-a)
 
     def _df_dr_over_r(self, r):
-        """(1/r) d f/d r, finite at r = 0."""
+        """(1/r) df/dr on r > 0, and 0 at r = 0 (since dK/d(log l_i) = -(df/dr / r) * r_i^2 -> 0 as r -> 0)."""
         if self.nu == 0.5:
             with np.errstate(divide="ignore", invalid="ignore"):
-                out = np.where(r > 0, -np.exp(-r) / r, -1e300)
-            return out
+                return np.where(r > 0, -np.exp(-r) / r, 0.0)
         if self.nu == 1.5:
-            return -3 * np.exp(-math.sqrt(3) * r)
-        a = math.sqrt(5) * r
-        return -(5 / 3) * (1 + a) * np.exp(-a)
+            return -3.0 * np.exp(-math.sqrt(3.0) * r)
+        a = math.sqrt(5.0) * r
+        return -(5.0 / 3.0) * (1.0 + a) * np.exp(-a)
 
     def k(self, X1, X2):
         r = np.sqrt(sqdist(X1, X2, self.lengthscale))
         return self.variance * self._f(r)
 
     def grads(self, X):
-        X = np.asarray(X, float)
+        X = _as_2d(X)
         r = np.sqrt(sqdist(X, X, self.lengthscale))
-        g = self.variance * self._df_dr_over_r(r)  # dK/dr / r
+        g = self.variance * self._df_dr_over_r(r)
         out = []
         for i in range(self.d):
             di = r * r if self.d == 1 else ((X[:, i : i + 1] - X[:, i : i + 1].T) / self.lengthscale[i]) ** 2
-            out.append(
-                -g * di if self.nu != 0.5 else np.where(r > 0, -g * di, 0.0)
-            )  # dK/dlog l_i = (dK/dr / r) (-r_i^2)
+            out.append(-g * di)
         out.append(self.k(X, X))
         return out
 
@@ -158,48 +171,65 @@ class RationalQuadratic(Kernel):
     """s^2 (1 + r^2/(2 alpha))^(-alpha): a scale mixture of RBFs."""
 
     def __init__(self, lengthscale=1.0, variance=1.0, alpha=1.0):
+        if lengthscale <= 0 or variance <= 0 or alpha <= 0:
+            raise ValueError("lengthscale, variance, and alpha must be strictly positive")
         self.params = np.array([math.log(lengthscale), math.log(variance), math.log(alpha)])
         self.names = ["lengthscale", "variance", "alpha"]
 
     def _diag(self, X):
-        return np.full(len(X), float(np.exp(self.params[1])))
+        return np.full(len(_as_2d(X)), float(np.exp(self.params[1])))
 
     def k(self, X1, X2):
         ls, v, a = np.exp(self.params)
-        return v * (1 + sqdist(X1, X2, ls) / (2 * a)) ** (-a)
+        return v * (1.0 + sqdist(X1, X2, ls) / (2.0 * a)) ** (-a)
 
     def grads(self, X):
+        X = _as_2d(X)
         ls, v, a = np.exp(self.params)
         d2 = sqdist(X, X, ls)
-        base = 1 + d2 / (2 * a)
+        base = 1.0 + d2 / (2.0 * a)
         K = v * base ** (-a)
-        dl = K * d2 / base  # d/dlog l
-        da = K * (-a * np.log(base) + d2 / (2 * base))  # d/dlog alpha
+        dl = K * d2 / base
+        da = K * (-a * np.log(base) + d2 / (2.0 * base))
         return [dl, K, da]
 
 
 class Periodic(Kernel):
-    """s^2 exp(-2 sin^2(pi |x - x'| / p) / l^2), one-dimensional."""
+    """s^2 exp(-2 sin^2(pi |x - x'| / p) / l^2), acting on 1-D inputs (or an explicit `active_dim`)."""
 
-    def __init__(self, lengthscale=1.0, variance=1.0, period=1.0):
+    def __init__(self, lengthscale=1.0, variance=1.0, period=1.0, active_dim: int | None = None):
+        if lengthscale <= 0 or variance <= 0 or period <= 0:
+            raise ValueError("lengthscale, variance, and period must be strictly positive")
         self.params = np.array([math.log(lengthscale), math.log(variance), math.log(period)])
         self.names = ["lengthscale", "variance", "period"]
+        self.active_dim = active_dim
+
+    def _col(self, X) -> np.ndarray:
+        X2 = _as_2d(X)
+        if self.active_dim is None:
+            if X2.shape[1] != 1:
+                raise ValueError(
+                    f"Periodic kernel is 1-D (got {X2.shape[1]} columns); pass active_dim=... to select a column"
+                )
+            return X2[:, :1]
+        return X2[:, self.active_dim : self.active_dim + 1]
 
     def _diag(self, X):
-        return np.full(len(X), float(np.exp(self.params[1])))
+        return np.full(len(_as_2d(X)), float(np.exp(self.params[1])))
 
     def k(self, X1, X2):
         ls, v, p = np.exp(self.params)
-        d = np.abs(np.asarray(X1, float)[:, :1] - np.asarray(X2, float)[:, :1].T)
-        return v * np.exp(-2 * np.sin(math.pi * d / p) ** 2 / ls**2)
+        d = np.abs(self._col(X1) - self._col(X2).T)
+        return v * np.exp(-2.0 * np.sin(math.pi * d / p) ** 2 / ls**2)
 
     def grads(self, X):
         ls, v, p = np.exp(self.params)
-        d = np.abs(np.asarray(X, float)[:, :1] - np.asarray(X, float)[:, :1].T)
+        c = self._col(X)
+        d = np.abs(c - c.T)
         s = np.sin(math.pi * d / p)
-        K = v * np.exp(-2 * s**2 / ls**2)
-        dl = K * 4 * s**2 / ls**2
-        dp = K * (-4 * s * np.cos(math.pi * d / p) / ls**2) * (-math.pi * d / p)
+        K = v * np.exp(-2.0 * s**2 / ls**2)
+        dl = K * 4.0 * s**2 / ls**2
+        dp = K * (-4.0 * s * np.cos(math.pi * d / p) / ls**2) * (-math.pi * d / p)
         return [dl, K, dp]
 
 
@@ -207,14 +237,16 @@ class Linear(Kernel):
     """s^2 (x - c)'(x' - c): a Bayesian linear model as a kernel."""
 
     def __init__(self, variance=1.0, center=0.0):
+        if variance <= 0:
+            raise ValueError("variance must be strictly positive")
         self.params = np.array([math.log(variance)])
         self.center = center
         self.names = ["variance"]
 
     def k(self, X1, X2):
-        return (
-            math.exp(self.params[0]) * (np.asarray(X1, float) - self.center) @ (np.asarray(X2, float) - self.center).T
-        )
+        A = _as_2d(X1) - self.center
+        B = _as_2d(X2) - self.center
+        return math.exp(self.params[0]) * (A @ B.T)
 
     def grads(self, X):
         return [self.k(X, X)]
@@ -271,7 +303,7 @@ class Product(Kernel):
 
 def check_gradients(kernel, X, eps: float = 1e-6) -> float:
     """Max error between analytic and central-difference gradients of K(X, X) w.r.t. the log parameters."""
-    X = np.asarray(X, float)
+    X = _as_2d(X)
     kernel = kernel.copy()
     p0 = kernel.params.copy()
     errs = []
@@ -281,5 +313,5 @@ def check_gradients(kernel, X, eps: float = 1e-6) -> float:
         kernel.params = p0 - eps * np.eye(len(p0))[j]
         Km = kernel.k(X, X)
         kernel.params = p0
-        errs.append(float(np.max(np.abs((Kp - Km) / (2 * eps) - g))))
-    return max(errs)
+        errs.append(float(np.max(np.abs((Kp - Km) / (2.0 * eps) - g))))
+    return max(errs) if errs else 0.0

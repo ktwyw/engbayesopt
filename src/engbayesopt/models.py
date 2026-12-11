@@ -1,6 +1,9 @@
-"""The course's black boxes: a noisy reactor with a run cost, a materials-synthesis landscape with an
-unknown feasibility constraint, a two-objective catalyst problem, and a hyperparameter-tuning surface
-with a log-scaled axis and occasional failures. Students treat them as black boxes until the project's end.
+"""Synthetic engineering response-surface black boxes for reproducible benchmarking and grading:
+a 4-D noisy batch reactor with a run cost, a 4-D materials-synthesis landscape with an unknown
+phase-purity constraint, a 3-D two-objective catalyst trade-off problem, and a 3-D hyperparameter-tuning
+surface with a log-scaled axis and divergent runs. All four models are closed-form algebraic surfaces
+with controlled observation noise so every chapter and capstone exercise can be verified against the
+exact noise-free optimum.
 
 >>> from engbayesopt import models
 >>> round(models.reactor([170.0, 60.0, 1.5, 250.0]), 2)
@@ -12,6 +15,8 @@ from __future__ import annotations
 import math
 
 import numpy as np
+
+from . import optim
 
 REACTOR_BOUNDS = [(140.0, 200.0), (30.0, 90.0), (0.5, 2.5), (100.0, 400.0)]
 REACTOR_COST = 1.0
@@ -86,8 +91,9 @@ def hyperparameter_loss(x, rng=None, noise: float = 0.01) -> float:
 
 
 def reactor_optimum(n_grid: int = 25) -> dict:
-    """Grid search over the reactor's box for the noise-free maximum (used only to grade the project)."""
-    axes = [np.linspace(lo, hi, n_grid) for lo, hi in REACTOR_BOUNDS]
+    """Exact continuous box maximum of the noise-free reactor surface, found by coarse grid search
+    followed by bounded L-BFGS refinement (used only to grade the capstone project)."""
+    axes = [np.linspace(lo, hi, max(int(n_grid), 3)) for lo, hi in REACTOR_BOUNDS]
     best = (-np.inf, None)
     for T in axes[0]:
         for t in axes[1]:
@@ -95,5 +101,16 @@ def reactor_optimum(n_grid: int = 25) -> dict:
                 for s in axes[3][[0, -1]]:
                     v = reactor([T, t, c, s])
                     if v > best[0]:
-                        best = (v, np.array([T, t, c, s]))
-    return {"x": best[1], "y": best[0]}
+                        best = (v, np.array([T, t, c, s], dtype=float))
+
+    def neg_obj_and_grad(x):
+        val = reactor(x)
+        g = optim.finite_difference_grad(lambda z: -reactor(z), x)
+        return -val, g
+
+    res = optim.lbfgs(neg_obj_and_grad, best[1], bounds=REACTOR_BOUNDS, tol=1e-12, max_iter=200)
+    x_opt = res["x"]
+    y_opt = reactor(x_opt)
+    if y_opt >= best[0]:
+        return {"x": x_opt, "y": float(y_opt)}
+    return {"x": best[1], "y": float(best[0])}

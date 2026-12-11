@@ -6,6 +6,36 @@ on:
   pull_request:
 
 jobs:
+  minimal-wheel:
+    name: Minimal NumPy wheel (no scipy/matplotlib/cycler)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build wheel and test pure-NumPy runtime outside repo checkout
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --wheel --outdir dist
+          python -m venv /tmp/pure-env
+          /tmp/pure-env/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/pure-env/bin/python - << 'PY'
+          import sys
+          import numpy as np
+          import engbayesopt as ebo
+          from engbayesopt import bayesopt, benchmarks as bm
+
+          assert "matplotlib" not in sys.modules
+          assert "scipy" not in sys.modules
+          assert ebo.__version__ == "1.0.0"
+          b = bm.CATALOG["forrester"]
+          res = bayesopt.optimize(b["f"], b["bounds"], n_init=4, n_iter=8, rng=np.random.default_rng(3))
+          assert res["best_y"] - b["fmin"] < 0.05
+          print("Pure-NumPy wheel check passed:", res["best_y"])
+          PY
+
   test:
     runs-on: ${{ matrix.os }}
     strategy:
@@ -14,13 +44,13 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install
         run: python -m pip install --upgrade pip && pip install -e ".[dev]"
-      - name: Unit tests and doctests
+      - name: Unit tests, hygiene gates, and doctests
         run: pytest -q
         env:
           MPLBACKEND: Agg
@@ -28,38 +58,34 @@ jobs:
   validation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - name: Validate against reference values
+      - name: Stratified validation against analytical identities, SciPy, and scikit-learn
         run: python docs/validate.py --strict
 
   notebooks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - name: Execute every course and solution notebook (fails on any error)
+      - name: Verify source-to-notebook sync and execute all 40 notebooks in fresh kernels
+        env:
+          MPLBACKEND: Agg
         run: |
-          python - << 'PY'
-          import glob, nbformat, nbclient
-          for f in sorted(glob.glob("notebooks/*.ipynb")) + sorted(glob.glob("solutions/*.ipynb")):
-              nb = nbformat.read(f, 4)
-              nbclient.NotebookClient(nb, timeout=1200, kernel_name="python3",
-                                      resources={"metadata": {"path": f.split("/")[0]}}).execute()
-              print("ok", f)
-          PY
+          python tools/build_notebooks.py --check
+          python tools/check_notebooks.py --execute
 
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - run: pip install ruff
