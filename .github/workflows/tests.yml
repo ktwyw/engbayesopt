@@ -79,7 +79,7 @@ jobs:
           MPLBACKEND: Agg
         run: |
           python tools/build_notebooks.py --check
-          python tools/check_notebooks.py --execute
+          python tools/check_notebooks.py --execute --jobs 4
 
   lint:
     runs-on: ubuntu-latest
