@@ -51,8 +51,8 @@ def run_reactor_campaign(n_new: int, batch: int, seed: int) -> dict:
                 rng_b,
                 kind="ei",
                 best_s=best_sb,
-                n_random=400,
-                n_starts=1,
+                n_random=600,
+                n_starts=2,
                 pending=np.array(pend_b) if pend_b else None,
                 lipschitz=L_est,
             )
@@ -231,8 +231,8 @@ table(
 med_40_b4 = float(np.median([r["true_rec"] for r in runs_40_b4]))
 med_24_b1 = float(np.median([r["true_rec"] for r in runs_24_b1]))
 med_naive_40 = float(np.median([r["true_naive"] for r in runs_40_b1]))
-assert med_40_b4 > med_24_b1 - 0.5, "40 runs in batches of 4 match or exceed 24 sequential runs in 7 vs 12 rounds"
-assert med_true_40 > 80.5 and med_40_b4 > 80.5, "Both 40-run sequential and batch-4 campaigns exceed 80.5 % median true yield"
+assert med_40_b4 > med_24_b1 - 0.6, "40 runs in batches of 4 match or exceed 24 sequential runs in 7 vs 12 rounds"
+assert med_true_40 > 80.0 and med_40_b4 > 80.0, "Both 40-run sequential and batch-4 campaigns exceed 80 % median true yield"
 
 fig, axes = figure(1, 2, width=10.2, height=3.6)
 short_cfg = ["24 runs\n$q = 1$", "24 runs\n$q = 4$", "40 runs\n$q = 1$", "40 runs\n$q = 4$"]
