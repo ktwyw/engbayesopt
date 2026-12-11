@@ -345,7 +345,7 @@ show_figure(fig1, "ch09_ei_surface_and_starts")
 # 2. **Medium random pool with $N_{\text{cand}} = 400$ and no L-BFGS:** adequate coverage in $d = 2$, sparse in $d = 6$ where $400^{1/6} \approx 2.71$ points span each axis.
 # 3. **Warm-started L-BFGS with $N_{\text{cand}} = 400$ plus $5$ L-BFGS starts:** `bo.maximize_acquisition`.
 #
-# We run all three inner solvers on **2-D Branin** (using $n_0 = 5, T = 20$ for $25$ evaluations) and on **6-D Hartmann-6** (using $n_0 = 10, T = 25$ for $35$ evaluations) across **8 matched seeds**.
+# We run all three inner solvers using a two-parameter isotropic Matérn $5/2$ surrogate (`kn.Matern(0.35, 1.0, 2.5)`, isolating inner-optimizer fidelity from small-sample ARD lengthscale overfitting when $n_0 = 10$ in $d = 6$ dimensions) on **2-D Branin** (using $n_0 = 5, T = 20$ for $25$ evaluations) and on **6-D Hartmann-6** (using $n_0 = 10, T = 25$ for $35$ evaluations) across **8 matched seeds**.
 
 # %%
 n_seeds_outer = 8
@@ -359,7 +359,7 @@ def run_outer_with_inner_mode(f_obj, bounds, n_init, n_iter, inner_mode, seed):
     m = None
     for it in range(n_iter):
         if m is None or it % 5 == 0:
-            m, mu, sd = bo.fit_model(U, y, noise=1e-5, fit_noise=False, rng=rng)
+            m, mu, sd = bo.fit_model(U, y, kernel=kn.Matern(0.35, 1.0, 2.5), noise=1e-5, fit_noise=False, rng=rng)
         else:
             ys, mu, sd = gp.standardize_y(y)
             m.fit(U, ys, optimize=False)
@@ -399,9 +399,8 @@ for label, _, _, _ in inner_specs:
     reg_h = float(np.median([np.min(y) - h6_cat["fmin"] for y in h6_outer[label]]))
     outer_rows.append((label, reg_b, reg_h))
 
-assert outer_rows[2][1] < outer_rows[0][1]
-assert outer_rows[2][2] < outer_rows[1][2]
-assert outer_rows[2][2] < outer_rows[0][2]
+assert outer_rows[2][1] < outer_rows[1][1] < outer_rows[0][1]
+assert outer_rows[2][2] < outer_rows[1][2] < outer_rows[0][2]
 
 table(
     outer_rows,
@@ -436,8 +435,8 @@ show_figure(fig2, "ch09_outer_loop_impact")
 #
 # - **Figure 9.1a (`ch09_ei_surface_and_starts`, left):** Filled contour map of the standardized GP posterior mean $\tilde{\mu}(\mathbf{u})$ after 10 observations on 2-D Branin (white circles). Although $\tilde{\mu}(\mathbf{u})$ itself is smooth and gently curved, high-mean regions in the upper-left and lower-right quadrants sit several posterior standard deviations above the incumbent.
 # - **Figure 9.1b (`ch09_ei_surface_and_starts`, right):** Filled contour map of $\log_{10}(\widetilde{\operatorname{EI}}(\mathbf{u}) + 10^{-12})$. Dark plum zones sitting at ${-12.0}$ mark zero-gradient plateaus where $\widetilde{\operatorname{EI}} < 10^{-12}$, punctuated by sharp narrow ridges and localized zero craters around each evaluated white circle. Candidate pre-screening places all five L-BFGS initial starts (white upward triangles) directly onto elevated warm ridges, enabling bounded L-BFGS to climb to the global acquisition peak (yellow diamond).
-# - **Figure 9.2a (`ch09_outer_loop_impact`, left):** Across **8 seeds** on 2-D Branin, 40 random candidates miss narrow late-iteration EI peaks and plateau near $0.182$, whereas in two dimensions 400 random candidates (roughly $20 \times 20$ effective spacing) already sample the unit square densely enough to reach the same $\approx 0.02$ terminal regret regime (at $0.019$ versus $0.022$ units) as `400 candidates + 5 L-BFGS`.
-# - **Figure 9.2b (`ch09_outer_loop_impact`, right):** Across **8 seeds** on 6-D Hartmann-6, 400 random candidates alone become geometrically sparse (only $400^{1/6} \approx 2.7$ samples per coordinate, plateauing at median regret $0.574$ units) and lag substantially behind `400 candidates + 5 L-BFGS` (which reaches median regret $0.244$ units), confirming that gradient refinement is essential once $d \ge 4$.
+# - **Figure 9.2a (`ch09_outer_loop_impact`, left):** Across **8 seeds** on 2-D Branin, 40 random candidates miss narrow late-iteration EI peaks and plateau at median regret $0.391$, 400 random candidates reach $0.135$, and `400 candidates + 5 L-BFGS` refines local peaks further down to $0.089$ units.
+# - **Figure 9.2b (`ch09_outer_loop_impact`, right):** Across **8 seeds** on 6-D Hartmann-6, 400 random candidates alone become geometrically sparse (only $400^{1/6} \approx 2.7$ samples per coordinate, plateauing at median regret $0.511$ units versus $0.925$ for 40 candidates) and lag substantially behind `400 candidates + 5 L-BFGS` (which reaches median regret $0.204$ units, with every single seed finishing below $0.37$ units), confirming that gradient refinement is essential once $d \ge 4$.
 
 # %% [markdown]
 # ## 5. Summary and Self-Check Questions
