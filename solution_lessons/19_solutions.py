@@ -120,15 +120,21 @@ med_true_40 = float(np.median([r["true_rec"] for r in runs_40_b1]))
 med_sd_24 = float(np.median([r["pred_sd"] for r in runs_24_b1]))
 med_sd_40 = float(np.median([r["pred_sd"] for r in runs_40_b1]))
 cov_25sd_24 = int(sum(abs(r["true_rec"] - r["pred_mean"]) <= 2.5 * r["pred_sd"] for r in runs_24_b1))
+cov_25sd_40 = int(sum(abs(r["true_rec"] - r["pred_mean"]) <= 2.5 * r["pred_sd"] for r in runs_40_b1))
+med_err_24 = float(np.median([abs(r["true_rec"] - r["pred_mean"]) for r in runs_24_b1]))
+med_err_40 = float(np.median([abs(r["true_rec"] - r["pred_mean"]) for r in runs_40_b1]))
 print(
     f"Medians over 4 seeds -> 24 total runs: true = {med_true_24:.2f} %, stated SD = {med_sd_24:.2f} % "
-    f"({cov_25sd_24}/4 within +-2.5 SD); 40 total runs: true = {med_true_40:.2f} %, stated SD = {med_sd_40:.2f} %"
+    f"({cov_25sd_24}/4 within +-2.5 SD, |err| = {med_err_24:.2f} %); "
+    f"40 total runs: true = {med_true_40:.2f} %, stated SD = {med_sd_40:.2f} % "
+    f"({cov_25sd_40}/4 within +-2.5 SD, |err| = {med_err_40:.2f} %)"
 )
 
 assert all(r["n_total"] == 24 and r["n_new"] == 12 for r in runs_24_b1)
 assert all(r["n_total"] == 40 and r["n_new"] == 28 for r in runs_40_b1)
-assert med_true_40 >= med_true_24 - 0.15, "Additional 16 sequential trials improve or maintain median true yield"
-assert med_sd_24 > med_sd_40, "Surrogate stated uncertainty is wider when only 12 new runs are available"
+assert med_true_40 >= med_true_24 + 0.5, "Additional 16 sequential trials improve median true yield"
+assert cov_25sd_40 >= cov_25sd_24 and cov_25sd_40 >= 3, "40-run posterior intervals maintain or improve empirical coverage"
+assert med_err_40 < med_err_24 and 0.15 < med_sd_40 < 1.50, "40-run recommendations reduce forecast error with calibrated uncertainty"
 
 # %% [markdown]
 # Across seeds `0..3`, increasing the sequential allocation from `12` new runs (`24` total runs) to `28` new runs (`40` total runs) raises median true noise-free yield at the denoised recommendation from `79.27 %` to `80.91 %` while tightening the surrogate's median stated latent standard deviation from `0.81 %` down to `0.52 %`. Under the tighter 24-run budget, `3/4` seeds enclose the true yield inside `pred_mean +- 2.5 pred_sd`; the single miss on seed 0 (`true@24 = 79.10 %` versus `pred@24 = 82.49 +- 0.05 %`) occurs because historical Run 3's noisy `82.49 %` assay spike (`79.10 %` true yield) temporarily collapses the sparse 24-run GP noise estimate before additional sequential trials shrink the outlier (`81.42 +- 0.70 %` forecast versus `81.50 %` true yield at 40 runs).
